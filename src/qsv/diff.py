@@ -397,7 +397,7 @@ def render_diff_markdown(diff: DiffReport) -> str:
     """Render a GitHub-flavored Markdown regression diff (e.g. for PR comments)."""
     lines: list[str] = []
     add = lines.append
-    verdict = "PASS" if diff.passed else "FAIL"
+    verdict = ("PASS" if diff.passed else "FAIL") if diff.checks else "no limits set"
     add(f"# qsv regression diff ({verdict})")
     add("")
     add(f"- **Baseline:** `{diff.baseline_path}` (scenario `{diff.baseline_run.get('scenario', '?')}`, "

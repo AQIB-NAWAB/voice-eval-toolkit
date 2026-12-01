@@ -181,3 +181,11 @@ def test_cli_diff_end_to_end_from_real_bargein_runs(tmp_path: Path, capsys):
     # Missing file returns exit code 2 (usage error)
     assert main(["diff", str(tmp_path / "nope.json"), cur_json]) == 2
     capsys.readouterr()
+
+
+def test_markdown_title_says_no_limits_when_no_thresholds():
+    base = _make_report(run_id="b1", stop_p95=180.0)
+    cur = _make_report(run_id="c1", stop_p95=400.0)
+    md = render_diff_markdown(compare_reports(base, cur))
+    assert "# qsv regression diff (no limits set)" in md
+    assert "REGRESSED" in md
