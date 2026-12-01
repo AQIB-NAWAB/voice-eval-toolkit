@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from qsv.impair import ImpairmentConfig
 from qsv.metrics import AnalysisConfig, describe
 from qsv.scenario import Assertions, Scenario
 from qsv.session import CallResult, run_call
@@ -23,6 +24,7 @@ class LoadConfig:
     realtime: bool | None = None
     keep_audio_for: int = 0  # keep waveforms for the first N calls
     agent_options: dict[str, Any] = field(default_factory=dict)
+    impairments: ImpairmentConfig | None = None
 
 
 @dataclass
@@ -68,6 +70,7 @@ async def run_load(
                 seed=cfg.seed + index,
                 analysis=analysis,
                 agent_options=cfg.agent_options,
+                impairments=cfg.impairments,
                 realtime=cfg.realtime,
                 keep_audio=index < cfg.keep_audio_for,
             )

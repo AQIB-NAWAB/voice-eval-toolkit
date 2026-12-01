@@ -45,6 +45,7 @@ from qsv.audio import (
     silence,
     synth_speech,
 )
+from qsv.impair import ImpairmentConfig
 
 
 class ScenarioError(ValueError):
@@ -109,6 +110,7 @@ class Scenario:
     noise_db: float = -70.0
     agent: dict[str, Any] = field(default_factory=dict)
     assertions: Assertions = field(default_factory=Assertions)
+    impairments: ImpairmentConfig = field(default_factory=ImpairmentConfig)
     base_dir: Path | None = None
 
     def build_turn_audio(self, index: int, seed: int = 0) -> np.ndarray:
@@ -155,6 +157,7 @@ _SCENARIO_KEYS = {
     "noise_db",
     "agent",
     "assertions",
+    "impairments",
     "turns",
 }
 
@@ -229,6 +232,14 @@ def parse_scenario(data: Any, base_dir: Path | None = None) -> Scenario:
     bad = set(raw_assert) - allowed
     if bad:
         raise ScenarioError(f"unknown assertion(s) {sorted(bad)}; allowed: {sorted(allowed)}")
+    raw_imp = data.get("impairments")
+    if raw_imp is not None:
+        try:
+            impairments = ImpairmentConfig.from_dict(raw_imp)
+        except ValueError as exc:
+            raise ScenarioError(str(exc)) from exc
+    else:
+        impairments = ImpairmentConfig()
     return Scenario(
         name=str(data["name"]),
         description=str(data.get("description", "")),
@@ -243,6 +254,7 @@ def parse_scenario(data: Any, base_dir: Path | None = None) -> Scenario:
         noise_db=float(data.get("noise_db", -70.0)),
         agent=dict(agent),
         assertions=Assertions(**raw_assert),
+        impairments=impairments,
         base_dir=base_dir,
     )
 

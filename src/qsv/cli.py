@@ -12,6 +12,7 @@ from typing import Any
 
 from qsv import __version__
 from qsv.audio import write_stereo_wav
+from qsv.impair import ImpairmentConfig
 from qsv.load import LoadConfig, LoadResult, evaluate_assertions, run_load, summarize
 from qsv.metrics import AnalysisConfig
 from qsv.observability import (
@@ -69,6 +70,37 @@ def _add_common(p: argparse.ArgumentParser) -> None:
     )
     t.add_argument(
         "--stop-timeout-ms", type=float, default=2000.0, help="slower than this is a failure to yield"
+    )
+    im = p.add_argument_group("caller impairments (override the scenario's impairments)")
+    im.add_argument(
+        "--mulaw",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="apply 8 kHz G.711 mu-law PSTN band-limiting and companding",
+    )
+    im.add_argument(
+        "--packet-loss-pct",
+        type=float,
+        default=None,
+        help="caller packet loss percentage (0-100)",
+    )
+    im.add_argument(
+        "--burst-loss-ms",
+        type=float,
+        default=None,
+        help="mean burst loss length in ms (Gilbert-Elliott model; 0 = random loss)",
+    )
+    im.add_argument(
+        "--jitter-ms",
+        type=float,
+        default=None,
+        help="caller network jitter in ms",
+    )
+    im.add_argument(
+        "--snr-db",
+        type=float,
+        default=None,
+        help="caller signal-to-noise ratio in dB (adds continuous background noise)",
     )
     r = p.add_argument_group("run")
     r.add_argument("--seed", type=int, default=1)
@@ -209,6 +241,17 @@ def _assertions(base: Assertions, args: argparse.Namespace) -> Assertions:
     return dataclasses.replace(base, **{k: v for k, v in overrides.items() if v is not None})
 
 
+def _impairments(base: ImpairmentConfig, args: argparse.Namespace) -> ImpairmentConfig:
+    overrides = {
+        "mulaw": args.mulaw,
+        "packet_loss_pct": args.packet_loss_pct,
+        "burst_loss_ms": args.burst_loss_ms,
+        "jitter_ms": args.jitter_ms,
+        "snr_db": args.snr_db,
+    }
+    return dataclasses.replace(base, **{k: v for k, v in overrides.items() if v is not None})
+
+
 def _fmt(v: float | None, suffix: str = " ms") -> str:
     return "n/a" if v is None else f"{v:.0f}{suffix}"
 
@@ -247,6 +290,7 @@ def _run(args: argparse.Namespace, scenario: Scenario, *, mode: str, load_cfg: L
         return EXIT_USAGE
     load_cfg.realtime = args.realtime
     load_cfg.agent_options = _agent_options(args.agent_opt)
+    load_cfg.impairments = _impairments(scenario.impairments, args)
     load_cfg.keep_audio_for = 1 if args.save_audio else 0
     factory = get_transport_factory(args.transport, _transport_options(args))
     analysis = AnalysisConfig(

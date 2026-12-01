@@ -35,24 +35,28 @@ def build_report(
 ) -> dict[str, Any]:
     started = dt.datetime.fromtimestamp(load.started_unix_ns / 1e9, tz=dt.timezone.utc)
     summary = summarize(load.results)
+    imp = load.config.impairments if load.config.impairments is not None else load.scenario.impairments
+    run_meta: dict[str, Any] = {
+        "id": run_id,
+        "mode": mode,
+        "transport": transport,
+        "scenario": load.scenario.name,
+        "description": load.scenario.description,
+        "sample_rate_hz": load.scenario.sample_rate,
+        "callers": load.config.callers,
+        "concurrency": load.config.concurrency or load.config.callers,
+        "seed": load.config.seed,
+        "started_utc": started.isoformat(timespec="seconds"),
+        "wall_time_s": round(load.wall_time_s, 3),
+        "python": platform.python_version(),
+        **(extra_meta or {}),
+    }
+    if imp is not None and imp.enabled:
+        run_meta["impairments"] = imp.to_dict()
     return {
         "schema_version": SCHEMA_VERSION,
         "tool": {"name": "qsv", "version": __version__},
-        "run": {
-            "id": run_id,
-            "mode": mode,
-            "transport": transport,
-            "scenario": load.scenario.name,
-            "description": load.scenario.description,
-            "sample_rate_hz": load.scenario.sample_rate,
-            "callers": load.config.callers,
-            "concurrency": load.config.concurrency or load.config.callers,
-            "seed": load.config.seed,
-            "started_utc": started.isoformat(timespec="seconds"),
-            "wall_time_s": round(load.wall_time_s, 3),
-            "python": platform.python_version(),
-            **(extra_meta or {}),
-        },
+        "run": run_meta,
         "summary": summary,
         "assertions": [a.to_dict() for a in assertion_results or []],
         "calls": [r.to_dict() for r in load.results],
@@ -90,6 +94,21 @@ def render_markdown(report: dict[str, Any], max_call_rows: int = 25) -> str:
     add(f"| Wall time | {run['wall_time_s']} s |")
     add(f"| Calls ok / failed | {s['calls_ok']} / {s['calls_failed']} |")
     add(f"| Turns scored | {s['turns']} |")
+    if run.get("impairments"):
+        imp = run["impairments"]
+        parts: list[str] = []
+        if imp.get("mulaw"):
+            parts.append("G.711 mu-law (8 kHz)")
+        if imp.get("packet_loss_pct"):
+            loss_s = f"{imp['packet_loss_pct']:g}% packet loss"
+            if imp.get("burst_loss_ms"):
+                loss_s += f" (burst {imp['burst_loss_ms']:g} ms)"
+            parts.append(loss_s)
+        if imp.get("jitter_ms"):
+            parts.append(f"{imp['jitter_ms']:g} ms jitter")
+        if imp.get("snr_db") is not None:
+            parts.append(f"{imp['snr_db']:g} dB SNR")
+        add(f"| Caller impairments | {', '.join(parts)} |")
     add("")
     add("## Latency")
     add("")

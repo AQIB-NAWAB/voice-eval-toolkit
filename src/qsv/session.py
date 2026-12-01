@@ -10,6 +10,7 @@ import numpy as np
 
 from qsv.audio import DEFAULT_FRAME_MS
 from qsv.caller import CallerSession
+from qsv.impair import CallerImpairer, ImpairmentConfig
 from qsv.metrics import AnalysisConfig, CallMetrics, TurnPlan, analyze_call
 from qsv.scenario import Scenario
 from qsv.transports.base import CallContext, Transport
@@ -30,9 +31,10 @@ class CallResult:
     timed_out_turns: list[int] = field(default_factory=list)
     caller_audio: np.ndarray | None = None
     agent_audio: np.ndarray | None = None
+    impairment_stats: dict | None = None
 
     def to_dict(self) -> dict:
-        return {
+        out = {
             "call_id": self.call_id,
             "ok": self.ok,
             "error": self.error,
@@ -42,6 +44,9 @@ class CallResult:
             "timed_out_turns": self.timed_out_turns,
             "metrics": self.metrics.to_dict() if self.metrics else None,
         }
+        if self.impairment_stats is not None:
+            out["impairment_stats"] = self.impairment_stats
+        return out
 
 
 async def run_call(
@@ -52,6 +57,7 @@ async def run_call(
     seed: int = 0,
     analysis: AnalysisConfig | None = None,
     agent_options: dict | None = None,
+    impairments: ImpairmentConfig | None = None,
     realtime: bool | None = None,
     keep_audio: bool = False,
 ) -> CallResult:
@@ -69,6 +75,19 @@ async def run_call(
     wall_start = time.perf_counter()
 
     caller = CallerSession(scenario, seed=seed, frame_ms=frame_ms, reaction_lag_ms=transport.live_lag_ms)
+    imp_cfg = impairments if impairments is not None else scenario.impairments
+    speech_level = float(np.mean([t.level_db for t in scenario.turns])) if scenario.turns else -20.0
+    impairer = (
+        CallerImpairer(
+            imp_cfg,
+            sample_rate=sr,
+            frame_ms=frame_ms,
+            seed=seed + 31337,
+            speech_level_db=speech_level,
+        )
+        if imp_cfg is not None and imp_cfg.enabled
+        else None
+    )
     options = {**scenario.agent, **(agent_options or {})}
     ctx = CallContext(
         call_id=call_id,
@@ -105,7 +124,8 @@ async def run_call(
         i = 0
         while not caller.done:
             frame = caller.next_frame(watcher.active)
-            await transport.send_frame(frame)
+            tx_frame = impairer.process(frame) if impairer is not None else frame
+            await transport.send_frame(tx_frame)
             heard = await transport.recv_frame()
             watcher.update(heard)
             caller_frames.append(frame)
@@ -128,6 +148,8 @@ async def run_call(
         result.plans = list(caller.plans)
         result.skipped_interrupts = list(caller.skipped_interrupts)
         result.timed_out_turns = list(caller.timed_out_turns)
+        if impairer is not None:
+            result.impairment_stats = impairer.stats.to_dict()
         result.metrics = analyze_call(
             caller_audio,
             agent_audio,
