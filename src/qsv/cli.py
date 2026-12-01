@@ -369,6 +369,7 @@ def _print_summary(
         print(f"error: {e}", file=sys.stderr)
     print(f"report: {json_path}")
     print(f"        {md_path}")
+    print(f"        {json_path.parent / 'report.html'}")
 
 
 def _run(args: argparse.Namespace, scenario: Scenario, *, mode: str, load_cfg: LoadConfig) -> int:

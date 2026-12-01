@@ -1,4 +1,4 @@
-"""JSON and Markdown reports for a run."""
+"""JSON, Markdown and interactive HTML reports for a run."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from qsv import __version__
+from qsv.html_report import render_html
 from qsv.load import AssertionResult, LoadResult, summarize
 
 SCHEMA_VERSION = 1
@@ -205,12 +206,27 @@ def render_markdown(report: dict[str, Any], max_call_rows: int = 25) -> str:
     return "\n".join(lines)
 
 
+def write_html_report(report: dict[str, Any], out_dir: str | Path) -> Path:
+    """Write ``report.html`` into ``out_dir`` and return its path."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    html_path = out / "report.html"
+    html_path.write_text(render_html(report), encoding="utf-8")
+    return html_path
+
+
 def write_reports(report: dict[str, Any], out_dir: str | Path) -> tuple[Path, Path]:
-    """Write ``report.json`` and ``report.md`` into ``out_dir`` and return their paths."""
+    """Write ``report.json``, ``report.md`` and ``report.html`` into ``out_dir``.
+
+    Returns ``(json_path, md_path)`` for backwards compatibility; ``report.html`` is
+    always written alongside them in ``out_dir``.
+    """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     json_path = out / "report.json"
     md_path = out / "report.md"
+    html_path = out / "report.html"
     json_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     md_path.write_text(render_markdown(report), encoding="utf-8")
+    html_path.write_text(render_html(report), encoding="utf-8")
     return json_path, md_path
