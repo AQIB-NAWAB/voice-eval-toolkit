@@ -96,6 +96,7 @@ def summarize(results: list[CallResult]) -> dict[str, Any]:
     ttfa: list[float] = []
     overlaps: list[float] = []
     false_int = attempted = yielded = turns = interrupt_turns = 0
+    bc_turns = bc_attempted = false_stops = 0
     wer_errors = wer_words = 0
     per_call_wer: list[float] = []
     for r in ok:
@@ -111,6 +112,9 @@ def summarize(results: list[CallResult]) -> dict[str, Any]:
         yielded += m.interruptions_yielded
         turns += len(m.turns)
         interrupt_turns += sum(1 for t in m.turns if t.interrupt)
+        bc_turns += sum(1 for t in m.turns if t.kind == "backchannel")
+        bc_attempted += m.backchannels_attempted
+        false_stops += m.false_stops
         wer_errors += m.wer_errors
         wer_words += m.wer_words
         if m.wer is not None:
@@ -130,6 +134,12 @@ def summarize(results: list[CallResult]) -> dict[str, Any]:
             "interruptions_yielded": yielded,
             "yield_rate": (yielded / attempted) if attempted else None,
             "stop_latency_ms": describe(stops),
+        },
+        "backchannel": {
+            "turns": bc_turns,
+            "attempted": bc_attempted,
+            "false_stops": false_stops,
+            "backchannel_false_stop_rate": (false_stops / bc_attempted) if bc_attempted else None,
         },
         "false_interruptions": {
             "count": false_int,
@@ -175,6 +185,11 @@ def evaluate_assertions(assertions: Assertions, summary: dict[str, Any]) -> list
     ceiling("max_turn_gap_p95_ms", assertions.max_turn_gap_p95_ms, summary["turn_gap_ms"]["p95"])
     ceiling(
         "max_false_interruptions", assertions.max_false_interruptions, summary["false_interruptions"]["count"]
+    )
+    ceiling(
+        "max_false_stops",
+        assertions.max_false_stops,
+        summary.get("backchannel", {}).get("false_stops", 0),
     )
     ceiling("max_wer", assertions.max_wer, summary["wer"]["corpus"])
     if assertions.min_success_rate is not None:

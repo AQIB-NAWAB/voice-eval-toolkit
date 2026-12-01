@@ -52,6 +52,9 @@ class ScenarioError(ValueError):
     """Raised when a scenario file is malformed."""
 
 
+TURN_KINDS = ("speech", "backchannel")
+
+
 @dataclass(frozen=True)
 class Hesitation:
     at_ms: int
@@ -68,10 +71,15 @@ class Turn:
     pause_ms: int = 400
     hesitation: Hesitation | None = None
     level_db: float = -20.0
+    kind: str = "speech"
 
     @property
     def reference_text(self) -> str | None:
-        return self.expected_transcript if self.expected_transcript is not None else self.say
+        if self.expected_transcript is not None:
+            return self.expected_transcript
+        if self.kind == "backchannel":
+            return None
+        return self.say
 
     def speech_duration_ms(self) -> int:
         if self.duration_ms is not None:
@@ -88,6 +96,7 @@ class Assertions:
     max_bargein_stop_p95_ms: float | None = None
     max_turn_gap_p95_ms: float | None = None
     max_false_interruptions: int | None = None
+    max_false_stops: int | None = None
     max_wer: float | None = None
     min_success_rate: float | None = None
 
@@ -143,6 +152,7 @@ _TURN_KEYS = {
     "pause_ms",
     "hesitation",
     "level_db",
+    "kind",
 }
 _SCENARIO_KEYS = {
     "name",
@@ -188,9 +198,15 @@ def _parse_turn(raw: Any, index: int) -> Turn:
             _int(hes["at_ms"], "hesitation.at_ms", where),
             _int(hes["duration_ms"], "hesitation.duration_ms", where, 1),
         )
+    kind_raw = raw.get("kind", "speech")
+    kind = str(kind_raw).lower() if isinstance(kind_raw, str) else ""
+    if kind not in TURN_KINDS:
+        raise ScenarioError(f"{where}: 'kind' must be one of {list(TURN_KINDS)}, got {kind_raw!r}")
     interrupt = raw.get("interrupt_after_ms")
     if interrupt is not None:
         interrupt = _int(interrupt, "interrupt_after_ms", where)
+    elif kind == "backchannel":
+        interrupt = 500
     duration = raw.get("duration_ms")
     if duration is not None:
         duration = _int(duration, "duration_ms", where, 1)
@@ -205,6 +221,7 @@ def _parse_turn(raw: Any, index: int) -> Turn:
         pause_ms=_int(raw.get("pause_ms", 400), "pause_ms", where),
         hesitation=hesitation,
         level_db=float(raw.get("level_db", -20.0)),
+        kind=kind,
     )
 
 

@@ -125,6 +125,7 @@ def _add_common(p: argparse.ArgumentParser) -> None:
     a.add_argument("--max-stop-p95-ms", type=float)
     a.add_argument("--max-turn-gap-p95-ms", type=float)
     a.add_argument("--max-false-interruptions", type=int)
+    a.add_argument("--max-false-stops", type=int)
     a.add_argument("--max-wer", type=float, help="corpus WER as a fraction, e.g. 0.1")
     a.add_argument("--min-success-rate", type=float)
     o = p.add_argument_group("OpenTelemetry (off unless configured)")
@@ -235,6 +236,7 @@ def _assertions(base: Assertions, args: argparse.Namespace) -> Assertions:
         "max_bargein_stop_p95_ms": args.max_stop_p95_ms,
         "max_turn_gap_p95_ms": args.max_turn_gap_p95_ms,
         "max_false_interruptions": args.max_false_interruptions,
+        "max_false_stops": args.max_false_stops,
         "max_wer": args.max_wer,
         "min_success_rate": args.min_success_rate,
     }
@@ -273,6 +275,11 @@ def _print_summary(
         f"{'' if yr is None else f', {yr * 100:.0f}%'})"
     )
     print(f"false interruptions: {summary['false_interruptions']['count']}")
+    bc = summary.get("backchannel")
+    if bc and bc["turns"] > 0:
+        rate = bc["backchannel_false_stop_rate"]
+        rate_str = "" if rate is None else f", {rate * 100:.0f}%"
+        print(f"false stops:   {bc['false_stops']}/{bc['attempted']} backchannels{rate_str}")
     if summary["wer"]["corpus"] is not None:
         print(f"WER (corpus): {summary['wer']['corpus'] * 100:.1f}% over {summary['wer']['words']} words")
     for c in checks:

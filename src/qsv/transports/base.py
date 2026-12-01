@@ -29,6 +29,7 @@ class CallContext:
     seed: int = 0
     # Oracle information for mock agents only. Real transports must ignore these.
     reference_texts: list[str | None] = field(default_factory=list)
+    turn_kinds: list[str] = field(default_factory=list)
     current_turn: Callable[[], int | None] = lambda: None
     agent_options: dict = field(default_factory=dict)
 

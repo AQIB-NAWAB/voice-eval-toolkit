@@ -96,6 +96,7 @@ async def run_call(
         frame_ms=frame_ms,
         seed=seed,
         reference_texts=[t.reference_text for t in scenario.turns],
+        turn_kinds=[t.kind for t in scenario.turns],
         current_turn=lambda: caller.current_turn,
         agent_options=options,
     )

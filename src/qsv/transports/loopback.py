@@ -41,6 +41,7 @@ class LoopbackConfig:
     greeting_delay_ms: float = 200.0
     barge_in: bool = True
     barge_in_min_speech_ms: float = 120.0
+    ignore_backchannels: bool = False
     stop_latency_ms: float = 80.0
     stop_jitter_ms: float = 0.0
     stt_word_error_rate: float = 0.0
@@ -151,6 +152,13 @@ class LoopbackAgent:
         if text:
             self.transcripts.append(TranscriptEvent(time_s=self.tick * self.frame_ms / 1000.0, text=text))
 
+    def _is_backchannel(self, turn: int | None) -> bool:
+        return (
+            turn is not None
+            and turn < len(self.ctx.turn_kinds)
+            and self.ctx.turn_kinds[turn] == "backchannel"
+        )
+
     def process(self, frame: np.ndarray) -> np.ndarray:
         cfg = self.cfg
         was_active = self.gate.active
@@ -158,17 +166,20 @@ class LoopbackAgent:
 
         if active and not was_active:
             self._utt_turn = self.ctx.current_turn()
-            self._pending_at = None  # caller started again: drop any reply that has not begun
+            if not (cfg.ignore_backchannels and self._is_backchannel(self._utt_turn)):
+                self._pending_at = None  # caller started again: drop any reply that has not begun
         if was_active and not active:
             self._transcribe()
-            jitter = float(self.rng.uniform(-cfg.jitter_ms, cfg.jitter_ms)) if cfg.jitter_ms else 0.0
-            self._pending_at = self.tick + self._ticks(max(0.0, cfg.response_delay_ms + jitter))
+            if not (cfg.ignore_backchannels and self._is_backchannel(self._utt_turn)):
+                jitter = float(self.rng.uniform(-cfg.jitter_ms, cfg.jitter_ms)) if cfg.jitter_ms else 0.0
+                self._pending_at = self.tick + self._ticks(max(0.0, cfg.response_delay_ms + jitter))
 
         if (
             cfg.barge_in
             and self.speaking
             and self._stop_at is None
             and self.gate.consecutive_speech * self.frame_ms >= cfg.barge_in_min_speech_ms
+            and not (cfg.ignore_backchannels and self._is_backchannel(self.ctx.current_turn()))
         ):
             stop_jitter = (
                 float(self.rng.uniform(-cfg.stop_jitter_ms, cfg.stop_jitter_ms))

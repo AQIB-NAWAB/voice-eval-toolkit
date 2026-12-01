@@ -151,7 +151,8 @@ class CallerSession:
             if agent_active:
                 self._after_response_decision(True)
             elif elapsed >= self._ticks(sc.response_timeout_ms):
-                self.timed_out_turns.append(self._cur_turn)
+                if self._cur_turn >= 0 and sc.turns[self._cur_turn].kind != "backchannel":
+                    self.timed_out_turns.append(self._cur_turn)
                 self._after_response_decision(False)
 
         elif self.phase is Phase.COUNTDOWN:
@@ -181,13 +182,15 @@ class CallerSession:
         if self.phase is Phase.SPEAKING:
             audio = self._audio[self._cur_turn]
             if self._cur_pos == 0:
+                turn = self.scenario.turns[self._cur_turn]
                 self.plans.append(
                     TurnPlan(
                         index=self._cur_turn,
                         start_s=self.tick * self.frame_ms / 1000.0,
                         end_s=(self.tick * self.frame_ms / 1000.0) + len(audio) / self.scenario.sample_rate,
-                        interrupt=self._turn_started_by_interrupt,
-                        reference_text=self.scenario.turns[self._cur_turn].reference_text,
+                        interrupt=self._turn_started_by_interrupt and turn.kind != "backchannel",
+                        reference_text=turn.reference_text,
+                        kind=turn.kind,
                     )
                 )
             chunk = audio[self._cur_pos : self._cur_pos + self.frame_len]

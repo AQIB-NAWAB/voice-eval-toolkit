@@ -257,6 +257,7 @@ class Telemetry:
                         "openinference.span.kind": "CHAIN",
                         "qsv.call_id": result.call_id,
                         "qsv.turn.index": t.index,
+                        "qsv.turn.kind": t.kind,
                         "qsv.turn.interrupt": t.interrupt,
                         "qsv.turn.false_interruption": t.false_interruption,
                         "qsv.turn.overlap_ms": round(t.overlap_ms, 1),
@@ -271,6 +272,13 @@ class Telemetry:
                         span.set_attribute(
                             "qsv.bargein.stop_latency_ms", round(t.barge_in.stop_latency_ms, 1)
                         )
+                if t.backchannel is not None:
+                    span.set_attribute("qsv.backchannel.agent_was_speaking", t.backchannel.agent_was_speaking)
+                    span.set_attribute("qsv.backchannel.false_stop", t.backchannel.false_stop)
+                    if t.backchannel.stop_latency_ms is not None:
+                        span.set_attribute(
+                            "qsv.backchannel.stop_latency_ms", round(t.backchannel.stop_latency_ms, 1)
+                        )
                 if t.wer is not None:
                     span.set_attribute("qsv.turn.wer", round(t.wer, 4))
                 if t.transcript:
@@ -283,6 +291,8 @@ class Telemetry:
     def _set_call_attrs(span: Any, m: Any) -> None:
         span.set_attribute("qsv.turns", len(m.turns))
         span.set_attribute("qsv.false_interruptions", m.false_interruptions)
+        span.set_attribute("qsv.false_stops", m.false_stops)
+        span.set_attribute("qsv.backchannels_attempted", m.backchannels_attempted)
         span.set_attribute("qsv.interruptions_attempted", m.interruptions_attempted)
         span.set_attribute("qsv.interruptions_yielded", m.interruptions_yielded)
         span.set_attribute("qsv.overlap_ms", round(m.total_overlap_ms, 1))

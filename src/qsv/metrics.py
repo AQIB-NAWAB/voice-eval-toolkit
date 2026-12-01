@@ -110,6 +110,7 @@ class AnalysisConfig:
 
     min_silence_gap_ms: float = 300.0
     stop_timeout_ms: float = 2000.0
+    backchannel_stop_window_ms: float = 800.0
     onset_tolerance_ms: float = 250.0
     vad: str = "energy"
     vad_threshold_db: float = -45.0
@@ -127,6 +128,7 @@ class TurnPlan:
     end_s: float
     interrupt: bool = False
     reference_text: str | None = None
+    kind: str = "speech"
 
 
 @dataclass
@@ -148,17 +150,28 @@ class BargeIn:
 
 
 @dataclass
+class Backchannel:
+    """Outcome of one backchannel turn (e.g. 'mm-hm') while the agent speaks."""
+
+    agent_was_speaking: bool
+    false_stop: bool = False
+    stop_latency_ms: float | None = None
+
+
+@dataclass
 class TurnMetrics:
     index: int
     caller_start_s: float
     caller_end_s: float
     interrupt: bool
+    kind: str = "speech"
     agent_onset_s: float | None = None
     agent_end_s: float | None = None
     turn_gap_ms: float | None = None
     false_interruption: bool = False
     overlap_ms: float = 0.0
     barge_in: BargeIn | None = None
+    backchannel: Backchannel | None = None
     transcript: str | None = None
     wer: float | None = None
     wer_errors: int | None = None
@@ -172,6 +185,8 @@ class CallMetrics:
     total_overlap_ms: float = 0.0
     caller_segments: int = 0
     agent_segments: int = 0
+    caller_spans: list[list[float]] = field(default_factory=list)
+    agent_spans: list[list[float]] = field(default_factory=list)
     duration_s: float = 0.0
     wer: float | None = None
     wer_errors: int = 0
@@ -201,6 +216,19 @@ class CallMetrics:
     def interruptions_yielded(self) -> int:
         return sum(1 for t in self.turns if t.barge_in and t.barge_in.yielded)
 
+    @property
+    def backchannels_attempted(self) -> int:
+        return sum(1 for t in self.turns if t.backchannel and t.backchannel.agent_was_speaking)
+
+    @property
+    def false_stops(self) -> int:
+        return sum(1 for t in self.turns if t.backchannel and t.backchannel.false_stop)
+
+    @property
+    def backchannel_false_stop_rate(self) -> float | None:
+        attempted = self.backchannels_attempted
+        return (self.false_stops / attempted) if attempted else None
+
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["summary"] = {
@@ -209,6 +237,9 @@ class CallMetrics:
             "false_interruptions": self.false_interruptions,
             "interruptions_attempted": self.interruptions_attempted,
             "interruptions_yielded": self.interruptions_yielded,
+            "backchannels_attempted": self.backchannels_attempted,
+            "false_stops": self.false_stops,
+            "backchannel_false_stop_rate": self.backchannel_false_stop_rate,
         }
         return round_floats(d)
 
@@ -260,6 +291,8 @@ def analyze_call(
     metrics = CallMetrics(
         caller_segments=len(caller_segs),
         agent_segments=len(agent_segs),
+        caller_spans=[[s.start, s.end] for s in caller_segs],
+        agent_spans=[[s.start, s.end] for s in agent_segs],
         duration_s=max(len(caller), len(agent)) / sample_rate,
     )
     if agent_segs:
@@ -282,34 +315,47 @@ def analyze_call(
         c_start, c_end = extents[pos]
         next_start = extents[pos + 1][0] if pos + 1 < len(plans) else float("inf")
         tm = TurnMetrics(
-            index=plan.index, caller_start_s=c_start, caller_end_s=c_end, interrupt=plan.interrupt
+            index=plan.index,
+            caller_start_s=c_start,
+            caller_end_s=c_end,
+            interrupt=plan.interrupt,
+            kind=plan.kind,
         )
 
         # The agent segment (if any) that was playing when the caller started speaking.
         active = next((s for s in agent_segs if s.start < c_start and s.end > c_start), None)
 
-        # First agent audio that starts after the caller began this turn and before the next one.
-        response = next((s for s in agent_segs if c_start < s.start < next_start), None)
-        if response is not None:
-            tm.agent_onset_s = response.start
-            tm.agent_end_s = response.end
-            tm.turn_gap_ms = (response.start - c_end) * 1000.0
-            if response.start < c_end + min_gap:
-                tm.false_interruption = True
-
-        if plan.interrupt:
-            bi = BargeIn(agent_was_speaking=active is not None)
+        if plan.kind == "backchannel":
+            bc = Backchannel(agent_was_speaking=active is not None)
             if active is not None:
-                if active.end >= c_end or active.start in survived:
-                    survived.add(active.start)
-                    bi.yielded = False
-                    bi.talk_over_ms = max(0.0, (min(active.end, c_end) - c_start) * 1000.0)
-                else:
-                    latency = (active.end - c_start) * 1000.0
-                    bi.stop_latency_ms = latency
-                    bi.yielded = latency <= cfg.stop_timeout_ms
-                    bi.talk_over_ms = latency
-            tm.barge_in = bi
+                window_end = max(c_end, c_start + cfg.backchannel_stop_window_ms / 1000.0)
+                if active.end <= window_end and active.start not in survived:
+                    bc.false_stop = True
+                    bc.stop_latency_ms = (active.end - c_start) * 1000.0
+            tm.backchannel = bc
+        else:
+            # First agent audio that starts after the caller began this turn and before the next one.
+            response = next((s for s in agent_segs if c_start < s.start < next_start), None)
+            if response is not None:
+                tm.agent_onset_s = response.start
+                tm.agent_end_s = response.end
+                tm.turn_gap_ms = (response.start - c_end) * 1000.0
+                if response.start < c_end + min_gap:
+                    tm.false_interruption = True
+
+            if plan.interrupt:
+                bi = BargeIn(agent_was_speaking=active is not None)
+                if active is not None:
+                    if active.end >= c_end or active.start in survived:
+                        survived.add(active.start)
+                        bi.yielded = False
+                        bi.talk_over_ms = max(0.0, (min(active.end, c_end) - c_start) * 1000.0)
+                    else:
+                        latency = (active.end - c_start) * 1000.0
+                        bi.stop_latency_ms = latency
+                        bi.yielded = latency <= cfg.stop_timeout_ms
+                        bi.talk_over_ms = latency
+                tm.barge_in = bi
 
         tm.overlap_ms = _overlap_total(caller_segs, agent_segs, c_start, min(c_end, next_start)) * 1000.0
         metrics.turns.append(tm)

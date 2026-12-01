@@ -138,6 +138,19 @@ def render_markdown(report: dict[str, Any], max_call_rows: int = 25) -> str:
     ov = s["overlap_ms_per_call"]
     add(f"| Overlap per call, p50 / p95 | {_f(ov['p50'])} / {_f(ov['p95'])} ms |")
     add("")
+    bc = s.get("backchannel")
+    if bc and bc.get("turns"):
+        add("## Backchannels")
+        add("")
+        add("| Metric | Value |")
+        add("| --- | --- |")
+        add(f"| Backchannel turns | {bc['turns']} |")
+        add(f"| Agent was speaking | {bc['attempted']} |")
+        add(
+            f"| False stops (agent aborted utterance) | {bc['false_stops']} "
+            f"({_f(_pct(bc['backchannel_false_stop_rate']), 1, '%')}) |"
+        )
+        add("")
     w = s["wer"]
     if w["words"]:
         add("## Word error rate")
