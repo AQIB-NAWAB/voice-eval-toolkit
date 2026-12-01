@@ -77,7 +77,12 @@ class Transport(ABC):
 
 - **loopback** hosts a simulated agent in-process: its own VAD, endpointing, response delay with seeded jitter, barge-in with minimum speech and stop latency, optional greeting, optional simulated STT errors. It is a mock with known parameters, there to give the analyser ground truth and to make everything testable offline.
 - **livekit** joins a room with a token, publishes the caller audio as a microphone track and subscribes to the agent's audio track. Incoming audio is placed on a timeline at its **arrival time**, and the final analysis uses that timeline. The live `recv_frame` view trails it by 60 ms, because audio for a tick only exists once it has arrived, and the caller compensates when it schedules an interruption. It also reads the `lk.transcription` text stream for caller transcripts.
+- **websocket** sends caller audio as binary PCM frames and JSON control frames over one WebSocket per call, and places agent audio on an arrival-time timeline like LiveKit. The protocol is in [transports.md](transports.md#websocket).
 - **sip** is a stub that raises `NotImplementedError` with guidance. See [transports.md](transports.md).
+
+### Caller impairments
+
+`CallerImpairer` sits between the scripted caller and the transport. Each caller frame passes through noise, mu-law band-limiting, a jitter buffer and packet loss (any of them optional, all seeded) before `send_frame`. The clean frame is what gets recorded and scored. Details in [metrics.md](metrics.md#caller-impairments).
 
 ## Analysis
 
@@ -89,7 +94,9 @@ class Transport(ABC):
 
 ## Reports
 
-`report.json` (schema version 1) holds run metadata, the summary, assertion results and every call with every turn. `report.md` is the readable version: run settings, latency percentiles, barge-in table, WER, assertions and a per-call table.
+`report.json` (schema version 1) holds run metadata, the summary, assertion results and every call with every turn. `report.md` is the readable version: run settings, latency percentiles, barge-in table, backchannels, impairments, WER, assertions and a per-call table. `report.html` is a single self-contained page (inline CSS, JS and SVG, no network requests): a caller and agent timeline per call with barge-in, backchannel and cut-off markers, latency histograms, assertions and the call list.
+
+`qsv diff` reads two `report.json` files and compares their summaries. See [metrics.md](metrics.md#regression-diff).
 
 ## OpenTelemetry export
 

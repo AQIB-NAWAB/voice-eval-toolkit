@@ -6,6 +6,7 @@ A transport carries audio between the simulated caller and the agent. Pick one w
 | --- | --- | --- |
 | `loopback` | Working. In-process mock agent, no network. | nothing |
 | `livekit` | Working. Real WebRTC through a LiveKit server. | `livekit` extra, server URL and API key |
+| `websocket` | Working. PCM over a WebSocket, for custom, FastAPI or Pipecat agents. | `websocket` extra, a `ws://` or `wss://` URL |
 | `sip` | Stub. Raises `NotImplementedError` with guidance. | not implemented |
 
 ## loopback
@@ -22,6 +23,7 @@ The mock agent is configured with `--agent-opt key=value` (repeatable) or the `a
 | `greeting_delay_ms` | 200 | delay before the greeting |
 | `barge_in` | true | stop when the caller speaks |
 | `barge_in_min_speech_ms` | 120 | caller speech needed to trigger a stop |
+| `ignore_backchannels` | false | keep talking through `kind: backchannel` turns (a backchannel-aware agent) |
 | `stop_latency_ms` | 80 | audio that keeps playing after the stop decision |
 | `stop_jitter_ms` | 0 | seeded random plus or minus on `stop_latency_ms`, so stop latencies vary between calls |
 | `stt_word_error_rate` | 0 | simulated transcript errors |
@@ -63,6 +65,34 @@ qsv bargein --transport livekit
 ```
 
 `examples/livekit_mock_agent.py` reuses the loopback agent as a LiveKit participant. It is a development aid. The optional test `QSV_LIVEKIT_INTEGRATION=1 pytest tests/test_livekit_integration.py` does the same thing automatically.
+
+## websocket
+
+A small, standard protocol so any agent that can open a WebSocket can be tested. Text frames carry JSON control messages. Binary frames carry mono 16-bit little-endian PCM (`pcm_s16le`).
+
+| Direction | Frame | Content |
+| --- | --- | --- |
+| harness to agent | text, once on connect | `{"type": "start", "call_id": "...", "scenario": "...", "sample_rate": 8000, "channels": 1, "encoding": "pcm_s16le", "frame_ms": 20}` |
+| harness to agent | binary, every 20 ms | caller audio |
+| agent to harness | binary | agent audio, any frame size (or text `{"type": "audio", "data": "<base64 pcm_s16le>", "sample_rate": 8000}`) |
+| agent to harness | text, optional | `{"type": "ready", "sample_rate": 16000}`: agent is ready, and its output rate if it differs |
+| agent to harness | text, optional | `{"type": "transcript", "text": "...", "final": true}`: what the agent heard, used for WER. Non-final ones are ignored. |
+| agent to harness | text, optional | `{"type": "error", "message": "..."}` |
+| harness to agent | text, on hang-up | `{"type": "stop", "call_id": "..."}` |
+
+```bash
+pip install -e ".[websocket]"
+python examples/websocket_mock_agent.py --port 8765 &          # the loopback agent behind a WebSocket
+qsv bargein --transport websocket --ws-url ws://127.0.0.1:8765
+qsv load --transport websocket --ws-url ws://127.0.0.1:8765 --callers 5 \
+         --scenario examples/scenarios/barge_in.yaml
+```
+
+Options: `--ws-url` (or `QSV_WS_URL`), `--ws-header KEY=VALUE` (repeatable, for auth), `--ws-wait-ready` (wait for the `ready` frame before sending audio). Agent audio at another sample rate is resampled to the scenario rate.
+
+Like LiveKit, incoming audio is placed on a timeline at its arrival time, and the analysis uses that timeline, so network and buffering delay are included in the numbers. Run against the bundled mock agent on localhost, the barge-in scenario measured 200 ms stop latency and 760 ms turn gap, for 1 call and for 5 concurrent calls. That is the mock's configured behavior plus the harness overhead, not a real agent.
+
+The integration tests in `tests/test_websocket_transport.py` start a real server on an ephemeral local port and run full calls through it.
 
 ## sip (stub)
 

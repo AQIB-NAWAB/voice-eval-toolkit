@@ -10,7 +10,7 @@ All metrics come from the two recorded channels of a call: **caller** (what the 
 
 ## VAD
 
-Default is `energy`: a frame is speech if its RMS level is above `max(threshold_db, noise_floor + 15 dB)`, with `threshold_db = -45 dBFS` and a noise floor tracked on non-speech frames. Frames are 20 ms. A segment needs 40 ms of consecutive speech frames to start, and ends after 200 ms of non-speech (a hangover that bridges short gaps between syllables). `--vad webrtc` swaps in `webrtcvad` for the frame decision (needs the `vad` extra).
+Default is `energy`: a frame is speech if its RMS level is above `max(threshold_db, noise_floor + 15 dB)`, with `threshold_db = -45 dBFS` and a noise floor tracked on non-speech frames. A non-speech frame only moves the floor if it is below -45 dBFS or within 6 dB of the current floor. Without that limit, quiet speech frames on band-limited noisy audio pulled the floor up into the speech level (on mu-law plus 25 dB SNR noise the floor reached -28.7 dBFS and 71% of speech frames were missed). Frames are 20 ms. A segment needs 40 ms of consecutive speech frames to start, and ends after 200 ms of non-speech (a hangover that bridges short gaps between syllables). `--vad webrtc` swaps in `webrtcvad` for the frame decision (needs the `vad` extra).
 
 Resolution is one frame, so every timing metric has about plus or minus 20 ms of quantisation.
 
@@ -49,6 +49,16 @@ Known limits:
 - **Echo.** If the transport leaks the caller's audio back into the agent channel, the energy VAD will hear it as agent speech. Loopback and LiveKit have no echo path. SIP and telephony-bridge tests need care here.
 - **Partial yields.** An agent that stops, then resumes talking while the caller is still speaking, shows up as a false interruption on that turn because the resumption is a new agent segment inside the caller's turn.
 
+## Backchannel false stop
+
+A turn with `kind: backchannel` ("mm-hm", "yeah", "right") is the caller showing they are listening, not taking the turn. A good agent keeps talking through it.
+
+- The **target** is the agent segment that was playing when the backchannel began. If there is none, the backchannel is not scored (`agent_was_speaking = false`).
+- It is a **false stop** when the target ends before `max(backchannel end, backchannel start + backchannel_stop_window_ms)` (default window 800 ms). `stop_latency_ms` records how long after the backchannel onset the agent went quiet.
+- `backchannel_false_stop_rate = false_stops / backchannels_attempted`.
+
+Backchannel turns have no WER reference and are never counted as interruptions, so they do not change yield rate or stop latency. The same natural-end caveat as barge-in applies: place backchannels well inside the agent's reply.
+
 ## Overlap
 
 `overlap_ms` per turn is the time agent speech coincided with caller speech inside the turn window. Run level `total_overlap_ms` per call sums the intersection of all caller and agent segments over the whole call. Some overlap is normal in a successful barge-in (it is at least the stop latency).
@@ -80,7 +90,36 @@ Scenarios can carry limits that the CLI checks and turns into an exit code:
 | `max_bargein_stop_p95_ms` | p95 barge-in stop latency |
 | `max_turn_gap_p95_ms` | p95 turn gap |
 | `max_false_interruptions` | total count |
+| `max_false_stops` | total backchannel false stops (`--max-false-stops`) |
 | `max_wer` | corpus WER, as a fraction |
 | `min_success_rate` | share of calls that completed |
 
 A ceiling check with no data (for example no interruptions landed) fails, because "no measurement" should not read as "within budget".
+
+## Caller impairments
+
+`impairments:` in a scenario (or the `--mulaw`, `--packet-loss-pct`, `--burst-loss-ms`, `--jitter-ms`, `--snr-db` flags) degrade the caller audio **before** it goes to any transport. They are applied per 20 ms frame in this order, all seeded:
+
+1. **Noise** (`snr_db`): white noise at the scenario's mean caller `level_db` (default -20 dBFS) minus `snr_db`.
+2. **mu-law** (`mulaw: true`): 300 Hz high-pass, 3400 Hz low-pass, resample to 8 kHz, G.711 mu-law encode and decode, resample back.
+3. **Jitter** (`jitter_ms`): random per-packet transit delay through a bounded playout buffer. Late packets cause underruns (silent frames) and can arrive out of order.
+4. **Packet loss** (`packet_loss_pct`, `burst_loss_ms`): a lost frame becomes silence. With `burst_loss_ms = 0` losses are independent. Otherwise a two-state Gilbert-Elliott model with the requested average loss rate and mean burst length.
+
+The analyser scores the **clean** caller track the harness generated, because that is what the caller really said. Only the agent hears the impaired audio. Per-call counters (frames dropped, burst events, jitter underruns, mean and max delay) are in `report.json` under `impairment_stats`.
+
+## Regression diff
+
+`qsv diff baseline.json current.json` compares two reports on: turn gap p50/p95, barge-in stop p50/p95, yield rate, false interruptions, backchannel false stops and false-stop rate, corpus WER and call success rate. Each row is `improved`, `regressed` or `same`, using the direction that is better for that metric.
+
+Limits turn it into a CI gate (exit code 1 when any limit is exceeded):
+
+| Flag | Fails when |
+| --- | --- |
+| `--max-stop-regression-ms` | barge-in stop p95 rises by more than this |
+| `--max-gap-regression-ms` | turn gap p95 rises by more than this |
+| `--max-wer-regression` | corpus WER rises by more than this fraction |
+| `--max-yield-drop` | yield rate drops by more than this fraction |
+| `--max-false-interruptions-delta` | false interruptions rise by more than this count |
+| `--max-false-stops-delta` | backchannel false stops rise by more than this count |
+
+As with assertions, a limit on a metric missing from either report fails. With no limits, the diff only reports and exits 0.

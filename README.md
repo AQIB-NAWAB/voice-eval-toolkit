@@ -2,10 +2,13 @@
 
 Measure what a caller actually experiences when they talk to a voice agent: how fast it stops talking when you interrupt, how often it cuts you off, how long it leaves you waiting, and how all of that holds up when a few dozen calls hit it at once.
 
-The package is called `qsv` and ships one CLI with two tools:
+The package is called `qsv` and ships one CLI with three tools:
 
 - **`qsv bargein`** is a barge-in and turn-taking harness. It plays scripted caller audio, with interruptions at the offsets you choose, against an agent and scores stop latency, false interruptions, turn gaps and overlap.
-- **`qsv load`** is a simulated-caller load and eval runner. It starts N concurrent scripted callers from YAML scenarios and reports per-turn latency percentiles, barge-in results and (optionally) word error rate, as JSON and Markdown.
+- **`qsv load`** is a simulated-caller load and eval runner. It starts N concurrent scripted callers from YAML scenarios and reports per-turn latency percentiles, barge-in results and (optionally) word error rate, as JSON, Markdown and a self-contained HTML call trace.
+- **`qsv diff`** compares two reports (for example `main` against a pull request) and exits 1 when stop latency, turn gap, yield rate, false interruptions, false stops or WER regress past the limits you set.
+
+Callers can talk over a degraded phone line (mu-law, bursty packet loss, jitter, background noise), and say backchannels like "mm-hm" that a good agent should talk through.
 
 It is built by Aqib Nawab as part of the groundwork for QuickStart AI, an open-source voice agent infrastructure project that is still in development. Nothing here claims production traffic. The numbers in this README come from the bundled mock agent and a local LiveKit dev server, and they say so.
 
@@ -38,7 +41,7 @@ qsv bargein --transport loopback
 qsv load --transport loopback --scenario examples/scenarios/basic.yaml --callers 5
 ```
 
-Both commands write `report.json` and `report.md` into `qsv-report/<command>/` (change it with `--out`).
+Both commands write `report.json`, `report.md` and `report.html` into `qsv-report/<command>/` (change it with `--out`). The HTML file has no external assets: open it from disk, attach it to a CI run, or send it to someone.
 
 Real output from the first command:
 
@@ -50,6 +53,7 @@ false interruptions: 0
 WER (corpus): 0.0% over 23 words
 report: qsv-report/bargein/report.json
         qsv-report/bargein/report.md
+        qsv-report/bargein/report.html
 ```
 
 ![Terminal output of qsv bargein.](docs/images/terminal-bargein.png)
@@ -75,10 +79,11 @@ The images in this README are regenerated from real runs with `python scripts/ma
 | Extra | Adds | Needed for |
 | --- | --- | --- |
 | `livekit` | `livekit`, `livekit-api` | `--transport livekit` |
+| `websocket` | `websockets` | `--transport websocket` |
 | `otel` | OpenTelemetry SDK and OTLP/HTTP exporter | Langfuse, Phoenix or any OTLP export |
 | `wer` | `jiwer` | WER through jiwer (a built-in scorer is used without it) |
 | `vad` | `webrtcvad-wheels` | `--vad webrtc` |
-| `dev` | pytest, ruff, jiwer, livekit-api, OTel | running the tests |
+| `dev` | pytest, ruff, jiwer, livekit-api, websockets, OTel | running the tests |
 
 ## CLI examples
 
@@ -102,6 +107,48 @@ qsv load --scenario examples/scenarios/telephony_wer.yaml --callers 50 \
 # Check scenario files
 qsv validate examples/scenarios/*.yaml
 ```
+
+### Degraded phone lines
+
+```bash
+# The same barge-in test over 8 kHz mu-law with 3% bursty loss, 30 ms jitter and 25 dB SNR noise
+qsv load --scenario examples/scenarios/barge_in.yaml --callers 20 \
+         --mulaw --packet-loss-pct 3 --burst-loss-ms 60 --jitter-ms 30 --snr-db 25
+```
+
+Impairments are applied to the caller audio before it reaches any transport, and are seeded, so a run is repeatable. The analyser scores the clean caller track. Against the mock agent (20 callers, seed 1), this line moved barge-in stop p95 from 200 ms to 421 ms and turn gap p95 from 780 ms to 860 ms. At 20 dB SNR, the noise sits above the mock agent's -45 dBFS VAD threshold and it never replies. Those are facts about the mock's simple energy VAD, which is exactly the kind of thing the impairments are there to expose in a real agent. See [examples/scenarios/degraded_line.yaml](examples/scenarios/degraded_line.yaml).
+
+### Backchannels
+
+```bash
+qsv bargein --scenario examples/scenarios/backchannel.yaml                 # exit 1: false stops 2/2
+qsv bargein --scenario examples/scenarios/backchannel.yaml \
+            --agent-opt ignore_backchannels=true                           # exit 0: false stops 0/2
+```
+
+A `kind: backchannel` turn ("mm-hm", "yeah") is said while the agent talks. If the agent stops anyway, that is a **false stop**. `--max-false-stops` (or `max_false_stops` in the scenario) gates on it.
+
+### Regression diff for CI
+
+```bash
+qsv diff baseline/report.json current/report.json \
+         --max-stop-regression-ms 50 --max-gap-regression-ms 50 --max-false-stops-delta 0
+qsv diff baseline/report.json current/report.json --markdown --out diff.md   # for a PR comment
+```
+
+![Terminal output of qsv diff showing barge-in stop p95 regressing from 200 ms to 421 ms.](docs/images/terminal-diff.png)
+
+*A clean-line run against the impaired-line run above, both from the mock agent. Two limits fail, so the exit code is 1.*
+
+### Against any WebSocket agent
+
+```bash
+pip install -e ".[websocket]"
+python examples/websocket_mock_agent.py --port 8765 &      # or your own agent
+qsv bargein --transport websocket --ws-url ws://127.0.0.1:8765
+```
+
+JSON control frames (`start`, `ready`, `transcript`, `stop`) plus binary 16-bit PCM frames. Any agent that can open a WebSocket (FastAPI, Pipecat, hand-written) can speak it. The protocol is in [docs/transports.md](docs/transports.md#websocket).
 
 Exit codes: `0` success, `1` a limit failed or every call failed, `2` bad usage or configuration.
 
@@ -150,9 +197,18 @@ turns:
     expected_transcript: "hi i need a refund for order 1234"   # WER reference
   - say: "Sorry, it was order 1243"
     interrupt_after_ms: 900          # start talking 900 ms into the agent's reply
+  - say: "mm-hm"
+    kind: backchannel                # the agent should keep talking through this
+    interrupt_after_ms: 1200
   - say: "I want to change my flight to, um, Tuesday"
     duration_ms: 3000
     hesitation: { at_ms: 1400, duration_ms: 900 }              # a mid-sentence pause
+impairments:                         # optional degraded phone line on the caller audio
+  mulaw: true
+  packet_loss_pct: 2
+  burst_loss_ms: 60
+  jitter_ms: 20
+  snr_db: 25
 agent:                               # loopback mock agent settings
   endpointing_ms: 500
   stop_latency_ms: 100
@@ -173,6 +229,7 @@ All timings are measured from the recorded audio with a VAD on both channels. Sh
 | Yield rate | Share of interruptions, with the agent mid-sentence, where it stopped before the caller finished |
 | False interruption | The agent started talking before the caller's turn ended, or less than `--min-gap-ms` (300 by default) after it |
 | Turn gap | Caller end of speech to the agent's first audio |
+| False stop | The agent stopped talking on a backchannel ("mm-hm") that should not take the turn |
 | Overlap | Time both sides were speaking at once |
 | Time to first audio | Call start to the agent's first audio |
 | p50 / p95 / p99 | Percentiles over all scored turns in a run |
@@ -182,6 +239,8 @@ All timings are measured from the recorded audio with a VAD on both channels. Sh
 
 - The **loopback** mock agent is a simulation. Its STT transcripts are fabricated from the scenario text with a configurable error rate, so WER on loopback only proves the plumbing. WER against a real agent needs one that publishes caller transcripts (LiveKit Agents does, on the `lk.transcription` text stream).
 - The **LiveKit** transport has been exercised end to end against a local `livekit-server --dev` and the bundled mock agent (an optional integration test, `QSV_LIVEKIT_INTEGRATION=1`). It has not been run against LiveKit Cloud or a production agent worker.
+- The **WebSocket** transport is tested with real calls over a local socket against the bundled mock agent (integration tests start a server on an ephemeral port). It has not been run against a third-party agent yet.
+- **Impairments** are a model of a bad line (filters, G.711 codec, a jitter buffer, a Gilbert-Elliott loss process, white noise), not a recording of a real network. They are good for comparing agents and catching regressions, not for predicting a specific carrier.
 - The **SIP** transport is a stub that raises `NotImplementedError` with guidance. See the roadmap.
 - Synthetic caller speech is not intelligible. It is built to behave like speech for an energy VAD (voiced spectrum, syllable-rate wobble). Agents that run a real STT need real recorded audio via `audio:` turns.
 
@@ -191,15 +250,19 @@ All timings are measured from the recorded audio with a VAD on both channels. Sh
 src/qsv/
   audio.py          synthetic speech, resampling, WAV, mu-law
   vad.py            energy VAD, optional WebRTC VAD, SpeechGate and segments
+  impair.py         caller line impairments: mu-law, packet loss, jitter, noise
   scenario.py       YAML scenarios and caller audio
   caller.py         the tick-driven scripted caller
   session.py        run one call over a transport and analyse it
   metrics.py        metric definitions, WER, the call analyser
   load.py           concurrent callers, aggregation, assertions
   report.py         JSON and Markdown reports
+  html_report.py    self-contained HTML call-trace report
+  diff.py           qsv diff: compare two reports, CI regression gates
   observability.py  OpenTelemetry export (optional)
-  transports/       base, loopback, livekit_transport, sip (stub)
-  cli.py            qsv bargein | load | validate
+  transports/       base, loopback, livekit_transport, websocket_transport, sip (stub)
+  cli.py            qsv bargein | load | validate | diff
+examples/           scenarios, LiveKit and WebSocket mock agents
 site/               the static landing page (deployed on Vercel)
 scripts/            make_images.py regenerates docs/images
 ```
@@ -207,12 +270,10 @@ scripts/            make_images.py regenerates docs/images
 ## Roadmap
 
 - SIP transport: LiveKit SIP outbound dialing first, then PJSUA2 for wire-level tests (see [docs/transports.md](docs/transports.md)).
-- Pipecat and plain WebSocket transports.
-- Telephony impairments on the caller audio: packet loss, jitter, band-limiting with mu-law, background noise and crosstalk.
-- Backchannel turns ("mm-hm") that should not make the agent stop, scored as false stops.
+- A native Pipecat transport (Pipecat agents can already be tested through `--transport websocket`).
+- Crosstalk and recorded real-world noise as impairments, next to the current white noise.
 - A semantic turn-detection comparison mode: VAD only, transcript triggered and model based, on the same scenarios.
 - Streaming-STT WER under telephony impairments. This now lives in its own project, [telephony-wer-bench](https://github.com/AQIB-NAWAB/telephony-wer-bench).
-- Baseline files and regression diffs between two reports.
 - A published results page for QuickStart AI once there is something real to measure, with method and limitations stated.
 
 ## Related
