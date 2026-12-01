@@ -52,6 +52,12 @@ class EnergyVAD:
     The effective threshold is ``max(threshold_db, noise_floor_db + margin_db)``. The noise
     floor is an exponential average of frames that were classified as non-speech, so a
     steadily noisy line raises the bar instead of reading as continuous speech.
+
+    A non-speech frame only moves the floor if it is below ``threshold_db`` or within
+    ``max_rise_db`` of the current floor. Without this limit, quiet speech frames that fall
+    under the raised threshold pull the floor up, which raises the threshold further, and
+    the floor runs away into the speech level (seen on band-limited mu-law audio with
+    background noise, where most speech frames were then missed).
     """
 
     def __init__(
@@ -62,12 +68,14 @@ class EnergyVAD:
         margin_db: float = 15.0,
         initial_floor_db: float = -80.0,
         floor_alpha: float = 0.05,
+        max_rise_db: float = 6.0,
     ) -> None:
         self.threshold_db = threshold_db
         self.adaptive = adaptive
         self.margin_db = margin_db
         self.initial_floor_db = initial_floor_db
         self.floor_alpha = floor_alpha
+        self.max_rise_db = max_rise_db
         self.noise_floor_db = initial_floor_db
 
     def reset(self) -> None:
@@ -82,7 +90,11 @@ class EnergyVAD:
     def is_speech(self, frame: np.ndarray) -> bool:
         level = rms_db(frame)
         speech = level > self.effective_threshold_db
-        if self.adaptive and not speech:
+        if (
+            self.adaptive
+            and not speech
+            and (level < self.threshold_db or level < self.noise_floor_db + self.max_rise_db)
+        ):
             a = self.floor_alpha
             self.noise_floor_db = (1 - a) * self.noise_floor_db + a * level
         return speech

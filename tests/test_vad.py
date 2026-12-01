@@ -73,6 +73,24 @@ def test_adaptive_floor_tolerates_a_noisy_line():
     assert not any(flags[5:])
 
 
+def test_adaptive_floor_does_not_run_away_into_quiet_speech():
+    """Band-limited speech over a noisy line must not drag the noise floor up into speech."""
+    from qsv.audio import synth_speech
+    from qsv.impair import ImpairmentConfig, impair_audio
+
+    sr = 8000
+    speech = synth_speech(3000, sr, seed=3, level_db=-20)
+    x = np.concatenate([np.zeros(sr, np.float32), speech])
+    y, _ = impair_audio(x, sr, ImpairmentConfig(mulaw=True, snr_db=25), seed=1)
+    n = frame_samples(sr)
+    vad = EnergyVAD(-45.0)
+    flags = [vad.is_speech(y[i : i + n]) for i in range(0, len(y) - n + 1, n)]
+    speech_flags = flags[sr // n :]
+    # floor settles near the noise (about -46.5 dBFS), well below speech (median about -27)
+    assert vad.noise_floor_db < -40.0
+    assert sum(speech_flags) / len(speech_flags) > 0.8
+
+
 def test_make_vad_rejects_unknown_kind():
     with pytest.raises(ValueError):
         make_vad("nope", SR)
