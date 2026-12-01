@@ -1,0 +1,33 @@
+name: degraded-line
+description: >
+  The barge-in scenario over a bad phone line: 8 kHz G.711 mu-law, 3% bursty packet
+  loss (mean burst 60 ms), 30 ms jitter and background noise at 25 dB SNR on the caller
+  audio. Checks that the agent still detects interruptions. At 20 dB SNR the loopback
+  agent's -45 dBFS energy VAD hears the noise as speech and never replies.
+sample_rate: 8000
+impairments:
+  mulaw: true
+  packet_loss_pct: 3
+  burst_loss_ms: 60
+  jitter_ms: 30
+  snr_db: 25
+turns:
+  - say: "Can you tell me about your opening hours and your holiday schedule"
+    duration_ms: 3000
+  - say: "Sorry, just the weekend hours please"
+    duration_ms: 1700
+    interrupt_after_ms: 500
+    pause_ms: 300
+  - say: "And is parking free on Sundays"
+    duration_ms: 1600
+    interrupt_after_ms: 900
+    pause_ms: 300
+agent:
+  endpointing_ms: 500
+  response_delay_ms: 300
+  response_ms: [5000]
+  barge_in: true
+  barge_in_min_speech_ms: 120
+  stop_latency_ms: 100
+assertions:
+  max_bargein_stop_p95_ms: 500
