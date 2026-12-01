@@ -137,8 +137,8 @@ def _render_timeline_svg(call: dict[str, Any], width: int = 960, height: int = 2
             color = "#f85149" if is_fs else "#d29922"
             tag = "BC FALSE STOP" if is_fs else "BC ok"
             if is_fs and bc.get("stop_latency_ms") is not None:
-                tag = f"FALSE STOP {bc['stop_latency_ms']:.0f}ms"
-            tip = f"Turn {t['index']} backchannel at {c_start:.2f}s: {tag}"
+                tag = f"FS {bc['stop_latency_ms']:.0f}ms"
+            tip = f"Turn {t['index']} backchannel at {c_start:.2f}s: {tag.replace('FS ', 'false stop ')}"
             parts.append(
                 f'<line x1="{x:.1f}" y1="{pad_t - 4}" x2="{x:.1f}" y2="{height - pad_b}" '
                 f'stroke="{color}" stroke-width="1.6" stroke-dasharray="4 3"/>'
@@ -587,9 +587,10 @@ _SCRIPT_TEMPLATE = """
         const fs = Boolean(t.backchannel.false_stop);
         const col = fs ? "#f85149" : "#d29922";
         const tag = fs && t.backchannel.stop_latency_ms != null
-          ? `FALSE STOP ${Math.round(t.backchannel.stop_latency_ms)}ms`
+          ? `FS ${Math.round(t.backchannel.stop_latency_ms)}ms`
           : (fs ? "BC FALSE STOP" : "BC ok");
-        const tip = `Turn ${t.index} backchannel at ${t.caller_start_s.toFixed(2)}s: ${tag}`;
+        const tipTag = tag.replace("FS ", "false stop ");
+        const tip = `Turn ${t.index} backchannel at ${t.caller_start_s.toFixed(2)}s: ${tipTag}`;
         p.push(
           `<line x1="${x.toFixed(1)}" y1="${padT - 4}" x2="${x.toFixed(1)}" y2="${height - padB}" `
           + `stroke="${col}" stroke-width="1.6" stroke-dasharray="4 3"/>`
