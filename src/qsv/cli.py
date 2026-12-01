@@ -1,10 +1,11 @@
-"""Command line interface: ``qsv bargein``, ``qsv load`` and ``qsv validate``."""
+"""Command line interface: ``qsv bargein``, ``qsv load``, ``qsv diff`` and ``qsv validate``."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
 import dataclasses
+import json
 import sys
 import time
 from pathlib import Path
@@ -12,6 +13,13 @@ from typing import Any
 
 from qsv import __version__
 from qsv.audio import write_stereo_wav
+from qsv.diff import (
+    DiffThresholds,
+    compare_reports,
+    load_report,
+    render_diff_markdown,
+    render_diff_terminal,
+)
 from qsv.impair import ImpairmentConfig
 from qsv.load import LoadConfig, LoadResult, evaluate_assertions, run_load, summarize
 from qsv.metrics import AnalysisConfig
@@ -198,6 +206,59 @@ def build_parser() -> argparse.ArgumentParser:
 
     v = sub.add_parser("validate", help="check scenario files")
     v.add_argument("files", nargs="+")
+
+    df = sub.add_parser(
+        "diff",
+        help="compare two JSON reports and fail on regressions",
+        description=(
+            "Compare baseline.json against current.json across turn gap, barge-in stop latency, "
+            "yield rate, false interruptions, false stops, and WER."
+        ),
+    )
+    df.add_argument("baseline", help="path to baseline report.json")
+    df.add_argument("current", help="path to current report.json")
+    df.add_argument(
+        "--max-stop-regression-ms",
+        type=float,
+        help="fail if barge-in stop p95 regresses by more than this (ms)",
+    )
+    df.add_argument(
+        "--max-gap-regression-ms",
+        type=float,
+        help="fail if turn gap p95 regresses by more than this (ms)",
+    )
+    df.add_argument(
+        "--max-wer-regression",
+        type=float,
+        help="fail if corpus WER increases by more than this fraction (e.g. 0.02)",
+    )
+    df.add_argument(
+        "--max-yield-drop",
+        type=float,
+        help="fail if barge-in yield rate drops by more than this fraction (e.g. 0.05)",
+    )
+    df.add_argument(
+        "--max-false-interruptions-delta",
+        type=int,
+        help="fail if false interruptions increase by more than this count",
+    )
+    df.add_argument(
+        "--max-false-stops-delta",
+        type=int,
+        help="fail if backchannel false stops increase by more than this count",
+    )
+    df.add_argument(
+        "--format",
+        choices=["terminal", "markdown", "json"],
+        default="terminal",
+        help="output format (default: terminal)",
+    )
+    df.add_argument(
+        "--markdown",
+        action="store_true",
+        help="shorthand for --format markdown",
+    )
+    df.add_argument("--out", help="also write the rendered diff to this file path")
     return parser
 
 
@@ -406,6 +467,39 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return EXIT_FAILED if bad else EXIT_OK
 
 
+def _cmd_diff(args: argparse.Namespace) -> int:
+    base = load_report(args.baseline)
+    cur = load_report(args.current)
+    thresholds = DiffThresholds(
+        max_stop_regression_ms=args.max_stop_regression_ms,
+        max_gap_regression_ms=args.max_gap_regression_ms,
+        max_wer_regression=args.max_wer_regression,
+        max_yield_drop=args.max_yield_drop,
+        max_false_interruptions_delta=args.max_false_interruptions_delta,
+        max_false_stops_delta=args.max_false_stops_delta,
+    )
+    diff = compare_reports(
+        base,
+        cur,
+        thresholds=thresholds,
+        baseline_path=args.baseline,
+        current_path=args.current,
+    )
+    fmt = "markdown" if args.markdown else args.format
+    if fmt == "markdown":
+        rendered = render_diff_markdown(diff)
+    elif fmt == "json":
+        rendered = json.dumps(diff.to_dict(), indent=2)
+    else:
+        rendered = render_diff_terminal(diff)
+    print(rendered.rstrip("\n"))
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(rendered.rstrip("\n") + "\n", encoding="utf-8")
+    return EXIT_OK if diff.passed else EXIT_FAILED
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -414,6 +508,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_bargein(args)
         if args.command == "load":
             return _cmd_load(args)
+        if args.command == "diff":
+            return _cmd_diff(args)
         return _cmd_validate(args)
     except (ScenarioError, ValueError, ImportError) as exc:
         print(f"error: {exc}", file=sys.stderr)
