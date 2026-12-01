@@ -261,7 +261,7 @@ def architecture_png() -> None:
             )
 
     ax.text(0.1, 4.95, "Sending side: what the caller does", fontsize=11, color=GRAY, va="center")
-    box(0.1, 3.55, 2.1, 1.0, "Scenario YAML\nturns, pauses,\ninterruptions", fill="#f4f4f4")
+    box(0.1, 3.55, 2.1, 1.0, "Scenario YAML\nturns, barge-ins,\nbackchannels", fill="#f4f4f4")
     box(3.0, 3.55, 2.1, 1.0, "Simulated\ncallers\n(N at once)", fill=SOFT, edge=ACCENT)
     box(5.9, 3.55, 2.2, 1.0, "Transport", bold=True)
     box(8.9, 3.55, 2.0, 1.0, "Your voice\nagent", fill="#f4f4f4")
@@ -269,7 +269,12 @@ def architecture_png() -> None:
     arrow(5.1, 4.05, 5.9, 4.05, "caller audio")
     arrow(8.1, 4.05, 8.9, 4.05)
     ax.text(
-        7.0, 4.72, "loopback (mock agent)  |  LiveKit  |  SIP (stub)", ha="center", fontsize=9.5, color=GRAY
+        7.0,
+        4.72,
+        "loopback (mock)  |  LiveKit  |  WebSocket  |  SIP (stub)",
+        ha="center",
+        fontsize=9.5,
+        color=GRAY,
     )
 
     # the agent's audio comes back
@@ -293,11 +298,16 @@ def architecture_png() -> None:
     )
     ax.text(8.45, 2.52, "agent audio", ha="center", va="top", fontsize=9, color=GRAY)
 
+    ax.text(
+        4.05, 3.38, "optional line impairments:\nmu-law, loss, jitter, noise", ha="center", va="top",
+        fontsize=8.5, color=GRAY,
+    )
+
     ax.text(0.1, 2.5, "Scoring side: what the audio says", fontsize=11, color=GRAY, va="center")
     box(0.1, 0.55, 2.1, 1.0, "Both audio\nchannels\n(recorded)", fill="#f4f4f4")
     box(3.0, 0.55, 2.1, 1.0, "VAD\nspeech segments", bold=True)
-    box(5.9, 0.55, 2.2, 1.0, "Metrics\nstop latency, gaps,\nfalse interruptions", fill=SOFT, edge=ACCENT)
-    box(8.9, 1.1, 2.0, 0.65, "report.json\nreport.md")
+    box(5.9, 0.55, 2.2, 1.0, "Metrics\nstop latency, gaps,\ncut-offs, false stops", fill=SOFT, edge=ACCENT)
+    box(8.9, 1.1, 2.0, 0.65, "report .json .md\n.html, qsv diff")
     box(8.9, 0.15, 2.0, 0.65, "OpenTelemetry\nLangfuse / Phoenix")
     arrow(2.2, 1.05, 3.0, 1.05)
     arrow(5.1, 1.05, 5.9, 1.05)
@@ -334,6 +344,18 @@ def main() -> int:
     )
     real2 = cmd2.replace("\\\n", " ").split()[1:]
     terminal_png("terminal-load.png", cmd2, run_cli(real2 + ["--out", "qsv-report/load"]))
+    cmd3 = (
+        "qsv diff qsv-report/diff-base/report.json qsv-report/diff-cur/report.json \\\n"
+        "         --max-stop-regression-ms 50 --max-gap-regression-ms 50"
+    )
+    base = ["load", "--scenario", "examples/scenarios/barge_in.yaml", "--callers", "20", "--seed", "1"]
+    base.append("--quiet")
+    run_cli(base + ["--out", "qsv-report/diff-base"])
+    impaired = ["--mulaw", "--packet-loss-pct", "3", "--burst-loss-ms", "60"]
+    impaired += ["--jitter-ms", "30", "--snr-db", "25"]
+    run_cli(base + impaired + ["--out", "qsv-report/diff-cur"])
+    real3 = cmd3.replace("\\\n", " ").split()[1:]
+    terminal_png("terminal-diff.png", cmd3, run_cli(real3))
     timeline_png()
     latency_png()
     architecture_png()
