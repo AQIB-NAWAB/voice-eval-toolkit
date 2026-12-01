@@ -7,7 +7,7 @@ from typing import Any
 
 from qsv.transports.base import CallContext, Transport
 
-TRANSPORT_NAMES = ("loopback", "livekit", "sip")
+TRANSPORT_NAMES = ("loopback", "livekit", "websocket", "sip")
 
 TransportFactory = Callable[[], Transport]
 
@@ -16,8 +16,8 @@ def get_transport_factory(name: str, options: dict[str, Any] | None = None) -> T
     """Return a callable that builds a fresh transport for each call.
 
     ``options`` are transport specific. For ``loopback`` they override the mock agent
-    settings. For ``livekit`` they are ``LiveKitConfig`` fields. For ``sip`` they are
-    ``SipConfig`` fields.
+    settings. For ``livekit`` they are ``LiveKitConfig`` fields. For ``websocket`` they
+    are ``WebSocketConfig`` fields. For ``sip`` they are ``SipConfig`` fields.
     """
     options = dict(options or {})
     name = name.lower()
@@ -30,6 +30,11 @@ def get_transport_factory(name: str, options: dict[str, Any] | None = None) -> T
 
         config = LiveKitConfig(**{k: v for k, v in options.items() if v is not None})
         return lambda: LiveKitTransport(config)
+    if name in ("websocket", "ws"):
+        from qsv.transports.websocket_transport import WebSocketConfig, WebSocketTransport
+
+        ws_config = WebSocketConfig(**{k: v for k, v in options.items() if v is not None})
+        return lambda: WebSocketTransport(ws_config)
     if name == "sip":
         from qsv.transports.sip import SipConfig, SipTransport
 

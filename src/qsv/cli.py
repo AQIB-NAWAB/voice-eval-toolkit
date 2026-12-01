@@ -53,6 +53,19 @@ def _add_common(p: argparse.ArgumentParser) -> None:
     g.add_argument(
         "--livekit-join-timeout", type=float, default=20.0, help="seconds to wait for the agent audio track"
     )
+    g.add_argument("--ws-url", help="WebSocket agent URL (ws://... or wss://..., or QSV_WS_URL)")
+    g.add_argument(
+        "--ws-header",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="WebSocket handshake header, repeatable (e.g. Authorization=Bearer ...)",
+    )
+    g.add_argument(
+        "--ws-wait-ready",
+        action="store_true",
+        help="wait for a JSON {\"type\": \"ready\"} frame from the WebSocket agent before starting",
+    )
     g.add_argument("--sip-uri", help="SIP URI to dial (SIP transport is a stub)")
     t = p.add_argument_group("analysis")
     t.add_argument(
@@ -208,6 +221,12 @@ def _transport_options(args: argparse.Namespace) -> dict[str, Any]:
             "room_prefix": args.livekit_room_prefix,
             "agent_name": args.livekit_agent_name,
             "agent_join_timeout_s": args.livekit_join_timeout,
+        }
+    if args.transport == "websocket":
+        return {
+            "url": args.ws_url,
+            "headers": parse_headers(args.ws_header),
+            "wait_for_ready": args.ws_wait_ready,
         }
     if args.transport == "sip":
         return {"uri": args.sip_uri or ""}
