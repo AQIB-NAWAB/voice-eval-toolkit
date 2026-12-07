@@ -8,7 +8,7 @@ import pytest
 from conftest import run
 from qsv.audio import rms, rms_db, silence, synth_speech
 from qsv.cli import main
-from qsv.impair import CallerImpairer, ImpairmentConfig, impair_audio
+from qsv.impair import NOISE_PROFILES, CallerImpairer, ImpairmentConfig, impair_audio
 from qsv.scenario import ScenarioError, builtin_bargein_scenario, parse_scenario
 from qsv.session import run_call
 from qsv.transports.loopback import LoopbackTransport
@@ -198,3 +198,79 @@ def test_caller_impairer_passthrough_length_for_16khz():
     assert len(frame) == 320
     out = imp.process(frame)
     assert len(out) == 320 and out.dtype == np.float32
+
+
+@pytest.mark.parametrize("profile", NOISE_PROFILES)
+def test_noise_profiles_are_deterministic_and_snr_accurate(profile):
+    for sr in (8000, 16000):
+        quiet = silence(6000, sr)
+        cfg = ImpairmentConfig(snr_db=22.0, noise_profile=profile)
+        a, _ = impair_audio(quiet, sr, cfg, seed=17, speech_level_db=-20.0)
+        b, _ = impair_audio(quiet, sr, cfg, seed=17, speech_level_db=-20.0)
+        c, _ = impair_audio(quiet, sr, cfg, seed=18, speech_level_db=-20.0)
+
+        assert np.array_equal(a, b)
+        assert not np.array_equal(a, c)
+        # Expected noise RMS: -20 - 22 = -42 dBFS
+        assert rms_db(a) == pytest.approx(-42.0, abs=1.2)
+
+
+def test_noise_profiles_have_distinct_spectral_and_temporal_shapes():
+    sr = 16000
+    quiet = silence(12_000, sr)
+
+    def _band_ratio(x: np.ndarray, lo_band: tuple[float, float], hi_band: tuple[float, float]) -> float:
+        spec = np.abs(np.fft.rfft(x.astype(np.float64))) ** 2
+        freqs = np.fft.rfftfreq(len(x), 1.0 / sr)
+        lo_p = spec[(freqs >= lo_band[0]) & (freqs <= lo_band[1])].mean()
+        hi_p = spec[(freqs >= hi_band[0]) & (freqs <= hi_band[1])].mean()
+        return float(lo_p / max(hi_p, 1e-18))
+
+    white, _ = impair_audio(quiet, sr, ImpairmentConfig(snr_db=20.0, noise_profile="white"), seed=4)
+    pink, _ = impair_audio(quiet, sr, ImpairmentConfig(snr_db=20.0, noise_profile="pink"), seed=4)
+    babble, _ = impair_audio(quiet, sr, ImpairmentConfig(snr_db=20.0, noise_profile="babble"), seed=4)
+    cafe, _ = impair_audio(quiet, sr, ImpairmentConfig(snr_db=20.0, noise_profile="cafe"), seed=4)
+
+    # Pink has much stronger low-frequency slope than flat white noise.
+    assert _band_ratio(pink, (50, 600), (2500, 6000)) > _band_ratio(white, (50, 600), (2500, 6000)) * 5.0
+    # Babble concentrates power inside the vocal speech band vs high frequencies.
+    assert _band_ratio(babble, (250, 2200), (4000, 7500)) > 10.0
+    # Cafe has ambient transients (clinks) giving higher peak-to-RMS crest factor than pink noise.
+    cafe_crest = float(np.max(np.abs(cafe)) / rms(cafe))
+    pink_crest = float(np.max(np.abs(pink)) / rms(pink))
+    assert cafe_crest > pink_crest
+
+
+def test_noise_profile_validation_wraparound_and_cli_reporting(tmp_path):
+    cfg = ImpairmentConfig.from_dict({"snr_db": 25, "noise_profile": "CAFE"})
+    assert cfg.noise_profile == "cafe"
+    assert cfg.to_dict() == {"snr_db": 25.0, "noise_profile": "cafe"}
+
+    with pytest.raises(ValueError, match="noise_profile"):
+        ImpairmentConfig(snr_db=20.0, noise_profile="subway")
+    with pytest.raises(ValueError, match="noise_profile"):
+        ImpairmentConfig.from_dict({"snr_db": 20.0, "noise_profile": 123})
+
+    # Longer than the 12s internal periodic buffer wraps cleanly with accurate SNR.
+    long_quiet = silence(15_000, 8000)
+    wrapped, _ = impair_audio(long_quiet, 8000, ImpairmentConfig(snr_db=25.0, noise_profile="babble"), seed=9)
+    assert len(wrapped) == len(long_quiet)
+    assert rms_db(wrapped) == pytest.approx(-45.0, abs=1.0)
+
+    code = main(
+        [
+            "bargein",
+            "--snr-db",
+            "30",
+            "--noise-profile",
+            "cafe",
+            "--out",
+            str(tmp_path),
+            "--quiet",
+        ]
+    )
+    assert code == 0
+    rep = json.loads((tmp_path / "report.json").read_text())
+    assert rep["run"]["impairments"] == {"snr_db": 30.0, "noise_profile": "cafe"}
+    assert "30 dB SNR (cafe)" in (tmp_path / "report.md").read_text()
+    assert "SNR 30dB (cafe)" in (tmp_path / "report.html").read_text()

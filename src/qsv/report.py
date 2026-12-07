@@ -108,7 +108,11 @@ def render_markdown(report: dict[str, Any], max_call_rows: int = 25) -> str:
         if imp.get("jitter_ms"):
             parts.append(f"{imp['jitter_ms']:g} ms jitter")
         if imp.get("snr_db") is not None:
-            parts.append(f"{imp['snr_db']:g} dB SNR")
+            prof = imp.get("noise_profile")
+            snr_s = f"{imp['snr_db']:g} dB SNR"
+            if prof and prof != "white":
+                snr_s += f" ({prof})"
+            parts.append(snr_s)
         add(f"| Caller impairments | {', '.join(parts)} |")
     add("")
     add("## Latency")

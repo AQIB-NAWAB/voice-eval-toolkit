@@ -1,0 +1,28 @@
+Audio clips and ground-truth transcripts in this directory are derived from
+LibriSpeech test-clean, licensed under Creative Commons Attribution 4.0
+International (CC BY 4.0):
+
+  V. Panayotov, G. Chen, D. Povey, S. Khudanpur.
+  "LibriSpeech: an ASR corpus based on public domain audio books."
+  ICASSP 2015. Data: https://www.openslr.org/12 (CC BY 4.0)
+
+Modifications: converted to 16 kHz mono 16-bit PCM WAV, trimmed to active
+speech boundaries with 15 ms onset/offset fades, and RMS-normalized to -20 dBFS
+for consistent voice-activity detection in qsv scenarios.
+
+Clips:
+- opening_request.wav
+  Source: LibriSpeech test-clean 6930-81414-0022 (speaker 6930, 0.14s-3.94s)
+  Transcript: "i had again been acting under the influence of this man's power"
+
+- interruption.wav
+  Source: LibriSpeech test-clean 1580-141084-0034 (speaker 1580, 0.36s-4.08s)
+  Transcript: "well well don't trouble to answer listen and see that i do you no injustice"
+
+- backchannel.wav
+  Source: LibriSpeech test-clean 4970-29093-0014 (speaker 4970, 0.46s-0.88s)
+  Transcript: "well"
+
+- confirmation.wav
+  Source: LibriSpeech test-clean 8463-287645-0008 (speaker 8463, 0.26s-2.82s)
+  Transcript: "as usual nothing was done in the way of punishment"

@@ -20,7 +20,7 @@ from qsv.diff import (
     render_diff_markdown,
     render_diff_terminal,
 )
-from qsv.impair import ImpairmentConfig
+from qsv.impair import NOISE_PROFILES, ImpairmentConfig
 from qsv.load import LoadConfig, LoadResult, evaluate_assertions, run_load, summarize
 from qsv.metrics import AnalysisConfig
 from qsv.observability import (
@@ -74,7 +74,20 @@ def _add_common(p: argparse.ArgumentParser) -> None:
         action="store_true",
         help="wait for a JSON {\"type\": \"ready\"} frame from the WebSocket agent before starting",
     )
-    g.add_argument("--sip-uri", help="SIP URI to dial (SIP transport is a stub)")
+    g.add_argument(
+        "--sip-uri",
+        help="SIP destination: E.164 phone number (e.g. +14155550199) or SIP URI (or QSV_SIP_URI)",
+    )
+    g.add_argument(
+        "--sip-trunk-id",
+        help="LiveKit outbound SIP trunk ID (or LIVEKIT_SIP_TRUNK_ID)",
+    )
+    g.add_argument(
+        "--sip-call-timeout-s",
+        type=float,
+        default=30.0,
+        help="seconds to wait for the SIP callee to answer (default: 30)",
+    )
     t = p.add_argument_group("analysis")
     t.add_argument(
         "--vad",
@@ -122,6 +135,12 @@ def _add_common(p: argparse.ArgumentParser) -> None:
         type=float,
         default=None,
         help="caller signal-to-noise ratio in dB (adds continuous background noise)",
+    )
+    im.add_argument(
+        "--noise-profile",
+        choices=list(NOISE_PROFILES),
+        default=None,
+        help="background noise profile when --snr-db is set (default: white)",
     )
     r = p.add_argument_group("run")
     r.add_argument("--seed", type=int, default=1)
@@ -290,7 +309,14 @@ def _transport_options(args: argparse.Namespace) -> dict[str, Any]:
             "wait_for_ready": args.ws_wait_ready,
         }
     if args.transport == "sip":
-        return {"uri": args.sip_uri or ""}
+        return {
+            "uri": args.sip_uri,
+            "trunk_id": args.sip_trunk_id,
+            "call_timeout_s": args.sip_call_timeout_s,
+            "url": args.livekit_url,
+            "room_prefix": args.livekit_room_prefix,
+            "agent_join_timeout_s": args.livekit_join_timeout,
+        }
     return {}
 
 
@@ -330,6 +356,7 @@ def _impairments(base: ImpairmentConfig, args: argparse.Namespace) -> Impairment
         "burst_loss_ms": args.burst_loss_ms,
         "jitter_ms": args.jitter_ms,
         "snr_db": args.snr_db,
+        "noise_profile": args.noise_profile,
     }
     return dataclasses.replace(base, **{k: v for k, v in overrides.items() if v is not None})
 

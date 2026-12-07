@@ -152,7 +152,7 @@ class LiveKitTransport(Transport):
 
     # ------------------------------------------------------------------ connect
 
-    async def connect(self, ctx: CallContext) -> None:
+    async def _join_and_publish(self, ctx: CallContext) -> LiveKitConfig:
         cfg = self._cfg.resolved()
         rtc = _require_sdk()
         self._rtc = rtc
@@ -180,6 +180,9 @@ class LiveKitTransport(Transport):
         track = rtc.LocalAudioTrack.create_audio_track("qsv-caller", self._source)
         publish_options = rtc.TrackPublishOptions()
         publish_options.source = rtc.TrackSource.SOURCE_MICROPHONE
+        # Disable Opus DTX on the caller mic track to avoid libwebrtc BUNDLE payload-type 111
+        # codec collisions (usedtx=1 vs absent) when subscribing to LiveKit Cloud agent tracks.
+        publish_options.dtx = False
         publication = await room.local_participant.publish_track(track, publish_options)
         self._local_track_sid = publication.sid
 
@@ -189,16 +192,23 @@ class LiveKitTransport(Transport):
                 if pub.track is not None and pub.kind == rtc.TrackKind.KIND_AUDIO:
                     _on_track(pub.track, pub, participant)
 
+        return cfg
+
+    async def _wait_for_agent_track(self, timeout_s: float, *, agent_name: str | None = None) -> None:
         try:
-            await asyncio.wait_for(self._agent_track_ready.wait(), cfg.agent_join_timeout_s)
+            await asyncio.wait_for(self._agent_track_ready.wait(), timeout_s)
         except asyncio.TimeoutError as exc:
             await self.close()
             raise TimeoutError(
                 f"no agent audio track appeared in room '{self.room_name}' within "
-                f"{cfg.agent_join_timeout_s:.0f}s. Is an agent worker running"
-                + (f" with agent_name '{cfg.agent_name}'?" if cfg.agent_name else "?")
+                f"{timeout_s:.0f}s. Is an agent worker running"
+                + (f" with agent_name '{agent_name}'?" if agent_name else "?")
             ) from exc
         self._t0 = time.perf_counter()
+
+    async def connect(self, ctx: CallContext) -> None:
+        cfg = await self._join_and_publish(ctx)
+        await self._wait_for_agent_track(cfg.agent_join_timeout_s, agent_name=cfg.agent_name)
 
     # ------------------------------------------------------------------ audio in/out
 

@@ -20,6 +20,7 @@
   <a class="name" href="/">voice-eval-toolkit</a>
   <p class="tag">A command line tool for testing voice agents</p>
   <nav>
+    <a href="report.html">Live Trace Demo</a>
     <a href="https://github.com/AQIB-NAWAB/voice-eval-toolkit">GitHub</a>
     <a href="https://github.com/AQIB-NAWAB/voice-eval-toolkit/tree/main/docs">Docs</a>
     <a href="https://telephony-wer-bench.vercel.app">Related</a>
@@ -33,6 +34,8 @@
     <p class="lead">voice-eval-toolkit places scripted test calls to your voice agent, listens to both sides of the audio, and tells you how long the agent took to stop talking, how often it cut the caller off, and how long the caller waited for an answer.</p>
     <p class="sub">It is a Python command line tool called <code>qsv</code>. It is for people who build voice agents and want numbers instead of "it felt fine on my call".</p>
     <p class="links">
+      <a class="cta" href="report.html">Open Interactive Call Trace Report</a>
+      <a href="livekit-report.html">Real LiveKit Cloud Trace</a>
       <a href="https://github.com/AQIB-NAWAB/voice-eval-toolkit">View on GitHub</a>
       <a href="#quickstart">Quickstart</a>
     </p>
@@ -102,7 +105,7 @@ qsv bargein --transport loopback
 # twenty callers at once
 qsv load --transport loopback \
   --scenario examples/scenarios/barge_in.yaml --callers 20</code></pre>
-    <p>Each run writes <code>report.json</code> and <code>report.md</code>. You can also set pass or fail limits, so a slow agent fails your CI build.</p>
+    <p>Each run writes <code>report.json</code>, <code>report.md</code>, and a self-contained interactive <a href="report.html"><code>report.html</code> call trace</a> (zero external assets). You can also set pass/fail limits or run <code>qsv diff</code> so a slow agent fails your CI build.</p>
 
     <div class="terms">
       <figure class="term">
@@ -121,9 +124,11 @@ qsv load --transport loopback \
   <section>
     <h2>Works with</h2>
     <ul>
-      <li><strong>Mock agent (loopback):</strong> runs in a second, no network, good for CI.</li>
-      <li><strong>LiveKit:</strong> each test call joins its own room. Tested against a local LiveKit dev server, not yet against LiveKit Cloud.</li>
-      <li><strong>SIP:</strong> a stub for now. It is on the roadmap.</li>
+      <li><strong>Mock agent (loopback):</strong> runs in a second, no network, deterministic CI ground truth.</li>
+      <li><strong>LiveKit:</strong> each test call joins its own WebRTC room and scores arrival-time audio + <code>lk.transcription</code> WER.</li>
+      <li><strong>SIP (LiveKit SIP outbound):</strong> dials any E.164 phone number or SIP URI (Vapi, Retell, Twilio, LiveKit) via an outbound SIP trunk and cleanly hangs up on teardown.</li>
+      <li><strong>WebSocket:</strong> streams 16-bit PCM + JSON control frames to custom, FastAPI, or Pipecat agents.</li>
+      <li><strong>Real-speech &amp; degraded lines:</strong> ships a CC BY 4.0 16 kHz real-speech WAV pack plus seeded G.711 mu-law, burst packet loss, jitter, and <code>white</code> / <code>pink</code> / <code>babble</code> / <code>cafe</code> background noise presets.</li>
       <li><strong>Langfuse and Phoenix:</strong> through OpenTelemetry. Every call becomes a trace.</li>
     </ul>
   </section>
@@ -135,8 +140,10 @@ qsv load --transport loopback \
 
   <section>
     <h2>Status</h2>
-    <p>Early. It works and has tests, but it has only been run against the bundled mock agent and a local LiveKit server. Open source, MIT license. Issues and pull requests are welcome.</p>
+    <p>Open source, MIT license. The charts and <a href="report.html">10-call demo trace</a> on this page come from the bundled loopback mock agent (CI ground truth). A separate, unedited <a href="livekit-report.html">3-call real LiveKit Cloud trace</a> against a live Silero + Deepgram Nova-3 + Deepgram Aura-2 voice agent is also published for comparison. LiveKit, WebSocket, and LiveKit SIP outbound transports are implemented and tested; supply your own credentials to evaluate any live voice agent. Issues and pull requests are welcome.</p>
     <p class="links">
+      <a href="report.html">Loopback Call Trace</a>
+      <a href="livekit-report.html">Real LiveKit Cloud Trace</a>
       <a href="https://github.com/AQIB-NAWAB/voice-eval-toolkit">GitHub</a>
       <a href="https://github.com/AQIB-NAWAB/voice-eval-toolkit/blob/main/README.md">README</a>
       <a href="https://github.com/AQIB-NAWAB/voice-eval-toolkit/tree/main/docs">Docs</a>

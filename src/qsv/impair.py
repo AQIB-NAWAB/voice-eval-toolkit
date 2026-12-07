@@ -34,9 +34,11 @@ from qsv.audio import (
     frame_samples,
     mulaw_roundtrip,
     resample,
+    rms,
 )
 
-_CONFIG_KEYS = {"mulaw", "packet_loss_pct", "burst_loss_ms", "jitter_ms", "snr_db"}
+NOISE_PROFILES = ("white", "pink", "babble", "cafe")
+_CONFIG_KEYS = {"mulaw", "packet_loss_pct", "burst_loss_ms", "jitter_ms", "snr_db", "noise_profile"}
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,7 @@ class ImpairmentConfig:
     burst_loss_ms: float = 0.0
     jitter_ms: float = 0.0
     snr_db: float | None = None
+    noise_profile: str = "white"
 
     def __post_init__(self) -> None:
         self.validate()
@@ -63,6 +66,10 @@ class ImpairmentConfig:
             raise ValueError(f"'jitter_ms' must be >= 0, got {self.jitter_ms}")
         if self.snr_db is not None and not math.isfinite(self.snr_db):
             raise ValueError(f"'snr_db' must be finite, got {self.snr_db}")
+        if not isinstance(self.noise_profile, str) or self.noise_profile not in NOISE_PROFILES:
+            raise ValueError(
+                f"'noise_profile' must be one of {list(NOISE_PROFILES)}, got {self.noise_profile!r}"
+            )
 
     @property
     def enabled(self) -> bool:
@@ -85,6 +92,8 @@ class ImpairmentConfig:
             out["jitter_ms"] = self.jitter_ms
         if self.snr_db is not None:
             out["snr_db"] = self.snr_db
+            if self.noise_profile != "white":
+                out["noise_profile"] = self.noise_profile
         return out
 
     @classmethod
@@ -99,6 +108,10 @@ class ImpairmentConfig:
         mulaw_raw = raw.get("mulaw", False)
         if not isinstance(mulaw_raw, bool):
             raise ValueError(f"'impairments.mulaw' must be a boolean, got {mulaw_raw!r}")
+        profile_raw = raw.get("noise_profile", "white")
+        if not isinstance(profile_raw, str):
+            raise ValueError(f"'impairments.noise_profile' must be a string, got {profile_raw!r}")
+        profile = profile_raw.strip().lower()
 
         def _num(name: str, default: float | None = 0.0) -> float | None:
             val = raw.get(name, default)
@@ -114,6 +127,7 @@ class ImpairmentConfig:
             burst_loss_ms=float(_num("burst_loss_ms", 0.0) or 0.0),
             jitter_ms=float(_num("jitter_ms", 0.0) or 0.0),
             snr_db=_num("snr_db", None),
+            noise_profile=profile,
         )
 
 
@@ -292,6 +306,161 @@ class _JitterBuffer:
         return np.zeros(len(frame), dtype=np.float32), delay_ms, True, overflow
 
 
+# --------------------------------------------------------------------------- noise generators
+
+
+def _normalize_unit_rms(x: np.ndarray) -> np.ndarray:
+    level = rms(x)
+    if level <= 1e-12:
+        return np.zeros(len(x), dtype=np.float32)
+    return (x / level).astype(np.float32)
+
+
+def _synth_pink_buffer(
+    n: int, sample_rate: int, rng: np.random.Generator, exponent: float = 0.5
+) -> np.ndarray:
+    """Synthesize a circularly periodic unit-RMS 1/f^exponent noise buffer."""
+    white = rng.standard_normal(n)
+    spec = np.fft.rfft(white)
+    freqs = np.fft.rfftfreq(n, 1.0 / sample_rate)
+    freqs[0] = max(freqs[1], 1.0) if len(freqs) > 1 else 1.0
+    # Attenuate DC and sub-20 Hz rumble while preserving smooth 1/f slope above 20 Hz.
+    gain = np.where(freqs < 20.0, 0.0, 1.0 / np.power(freqs, exponent))
+    out = np.fft.irfft(spec * gain, n=n)
+    return _normalize_unit_rms(out)
+
+
+def _synth_babble_buffer(
+    n: int, sample_rate: int, rng: np.random.Generator, n_talkers: int = 8
+) -> np.ndarray:
+    """Synthesize deterministic multi-talker speech-shaped babble (unit RMS, periodic)."""
+    dur_s = n / sample_rate
+    t = np.arange(n, dtype=np.float64) / sample_rate
+    freqs = np.fft.rfftfreq(n, 1.0 / sample_rate)
+    # Speech-band spectral weighting (peaks around 300-1400 Hz, rolls off outside 200-3400 Hz).
+    f_safe = np.maximum(freqs, 1.0)
+    speech_env = (
+        np.exp(-0.5 * ((np.log2(f_safe / 650.0)) / 1.15) ** 2)
+        * np.where((freqs >= 140.0) & (freqs <= min(3600.0, sample_rate * 0.45)), 1.0, 0.12)
+    )
+    speech_env[0] = 0.0
+
+    mix = np.zeros(n, dtype=np.float64)
+    for _ in range(n_talkers):
+        # Independent broadband vocal source shaped into speech formants.
+        raw = rng.standard_normal(n)
+        f1 = float(rng.uniform(400.0, 900.0))
+        f2 = float(rng.uniform(1100.0, 2300.0))
+        formant = (
+            1.0
+            + 0.9 * np.exp(-0.5 * ((freqs - f1) / 140.0) ** 2)
+            + 0.55 * np.exp(-0.5 * ((freqs - f2) / 220.0) ** 2)
+        )
+        voiced = np.fft.irfft(np.fft.rfft(raw) * speech_env * formant, n=n)
+
+        # Add a gentle glottal harmonic undertone so the babble has vocal pitch structure.
+        f0_cycles = int(rng.integers(max(1, int(95 * dur_s)), max(2, int(230 * dur_s))))
+        f0 = f0_cycles / dur_s
+        p0 = float(rng.uniform(0.0, 2.0 * math.pi))
+        tone = 0.25 * np.sin(2.0 * math.pi * f0 * t + p0) + 0.15 * np.sin(
+            4.0 * math.pi * f0 * t + p0 * 1.3
+        )
+        voice = _normalize_unit_rms(voiced).astype(np.float64) + tone * 0.35
+
+        # Periodic syllabic and phrase amplitude modulation (integer cycles -> seamless wrap).
+        syll_cycles = int(rng.integers(max(1, int(2.5 * dur_s)), max(2, int(5.5 * dur_s)) + 1))
+        phrase_cycles = int(rng.integers(max(1, int(0.35 * dur_s)), max(2, int(0.85 * dur_s)) + 1))
+        s_phase = float(rng.uniform(0.0, 2.0 * math.pi))
+        p_phase = float(rng.uniform(0.0, 2.0 * math.pi))
+        env = (0.55 + 0.45 * np.sin(2.0 * math.pi * (syll_cycles / dur_s) * t + s_phase)) * (
+            0.68 + 0.32 * np.sin(2.0 * math.pi * (phrase_cycles / dur_s) * t + p_phase)
+        )
+        gain = float(rng.uniform(0.7, 1.3))
+        mix += gain * voice * env
+    return _normalize_unit_rms(mix)
+
+
+def _synth_cafe_buffer(n: int, sample_rate: int, rng: np.random.Generator) -> np.ndarray:
+    """Synthesize deterministic coffee-shop ambient noise (room rumble + distant babble + clinks)."""
+    room_bed = _synth_pink_buffer(n, sample_rate, rng, exponent=0.65).astype(np.float64)
+    babble = _synth_babble_buffer(n, sample_rate, rng, n_talkers=6).astype(np.float64)
+
+    # Low-pass distant chatter slightly so the cafe feels spacious.
+    freqs = np.fft.rfftfreq(n, 1.0 / sample_rate)
+    lp = 1.0 / np.sqrt(1.0 + (freqs / 2100.0) ** 4)
+    distant_babble = np.fft.irfft(np.fft.rfft(babble) * lp, n=n)
+    distant_babble = _normalize_unit_rms(distant_babble).astype(np.float64)
+
+    mix = 0.62 * room_bed + 0.72 * distant_babble
+
+    # Add sparse transient dishware/cup clinks and short ambient rustles to stress VADs.
+    dur_s = n / sample_rate
+    n_clinks = max(4, int(round(dur_s * 1.8)))
+    nyq = sample_rate * 0.45
+    for _ in range(n_clinks):
+        start = int(rng.integers(0, n))
+        decay_s = float(rng.uniform(0.025, 0.085))
+        clink_len = min(n, max(16, int(round(decay_s * 5.0 * sample_rate))))
+        tc = np.arange(clink_len, dtype=np.float64) / sample_rate
+        f_ring = float(rng.uniform(1400.0, min(3600.0, nyq)))
+        amp = float(rng.uniform(0.6, 1.35))
+        ping = (
+            amp
+            * np.exp(-tc / decay_s)
+            * (
+                np.sin(2.0 * math.pi * f_ring * tc)
+                + 0.45 * np.sin(2.0 * math.pi * min(f_ring * 1.61, nyq) * tc)
+            )
+        )
+        idx = (start + np.arange(clink_len)) % n
+        mix[idx] += ping
+
+    return _normalize_unit_rms(mix)
+
+
+class _NoiseGenerator:
+    """Streaming unit-RMS noise generator supporting white, pink, babble and cafe profiles."""
+
+    def __init__(self, profile: str, sample_rate: int, rng: np.random.Generator) -> None:
+        self.profile = profile
+        self._rng = rng
+        self._pos = 0
+        self._buf: np.ndarray | None = None
+        if profile == "white":
+            return
+        buf_len = max(sample_rate * 12, 8000)
+        if profile == "pink":
+            self._buf = _synth_pink_buffer(buf_len, sample_rate, rng)
+        elif profile == "babble":
+            self._buf = _synth_babble_buffer(buf_len, sample_rate, rng)
+        elif profile == "cafe":
+            self._buf = _synth_cafe_buffer(buf_len, sample_rate, rng)
+        else:
+            raise ValueError(f"unknown noise profile {profile!r}")
+
+    def next_frame(self, n: int) -> np.ndarray:
+        if self._buf is None:
+            return self._rng.standard_normal(n).astype(np.float32)
+        buf = self._buf
+        total = len(buf)
+        if self._pos + n <= total:
+            out = buf[self._pos : self._pos + n]
+            self._pos = (self._pos + n) % total
+            return out
+        first = total - self._pos
+        out = np.empty(n, dtype=np.float32)
+        out[:first] = buf[self._pos :]
+        rem = n - first
+        pos = 0
+        while rem > 0:
+            take = min(rem, total)
+            out[n - rem : n - rem + take] = buf[:take]
+            pos = take % total
+            rem -= take
+        self._pos = pos
+        return out
+
+
 # --------------------------------------------------------------------------- streaming pipeline
 
 
@@ -320,6 +489,11 @@ class CallerImpairer:
 
         self._noise_amp = (
             db_to_amp(speech_level_db - config.snr_db) if config.snr_db is not None else 0.0
+        )
+        self._noise = (
+            _NoiseGenerator(config.noise_profile, sample_rate, self._noise_rng)
+            if self._noise_amp > 0.0
+            else None
         )
         self._hp = _Biquad.butterworth_highpass(300.0, sample_rate) if config.mulaw else None
         self._lp = (
@@ -365,8 +539,8 @@ class CallerImpairer:
         x = frame.astype(np.float32, copy=True)
         self.stats.frames_processed += 1
 
-        if self._noise_amp > 0.0:
-            x = x + (self._noise_rng.standard_normal(len(x)) * self._noise_amp).astype(np.float32)
+        if self._noise is not None and self._noise_amp > 0.0:
+            x = x + (self._noise.next_frame(len(x)) * self._noise_amp).astype(np.float32)
 
         if self.config.mulaw:
             x = self._apply_mulaw_bandlimit(x)

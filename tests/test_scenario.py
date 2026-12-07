@@ -130,3 +130,27 @@ def test_builtin_bargein_scenario_shape():
     sc = builtin_bargein_scenario([300, 700, 1100])
     assert len(sc.turns) == 4
     assert [t.interrupt_after_ms for t in sc.turns] == [None, 300, 700, 1100]
+
+
+def test_real_speech_bargein_scenario_and_wav_pack():
+    from conftest import SCENARIOS, run
+    from qsv.session import run_call
+    from qsv.transports.loopback import LoopbackTransport
+
+    sc = load_scenario(SCENARIOS / "real_speech_bargein.yaml")
+    assert sc.sample_rate == 16000
+    assert len(sc.turns) == 4
+    for i, turn in enumerate(sc.turns):
+        assert turn.audio is not None
+        wav_samples = sc.build_turn_audio(i, seed=1)
+        assert wav_samples.size > 0 and np.isfinite(wav_samples).all()
+        assert rms_db(wav_samples) == pytest.approx(-20.0, abs=1.5)
+
+    res = run(run_call(sc, LoopbackTransport(), call_id="rs-1", seed=1))
+    assert res.ok, res.error
+    assert res.metrics is not None
+    assert res.metrics.interruptions_attempted == 2
+    assert res.metrics.interruptions_yielded == 2
+    assert res.metrics.backchannels_attempted == 1
+    assert res.metrics.false_stops == 0
+    assert res.metrics.wer_words > 25

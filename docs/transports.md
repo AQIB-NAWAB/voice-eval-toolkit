@@ -7,7 +7,7 @@ A transport carries audio between the simulated caller and the agent. Pick one w
 | `loopback` | Working. In-process mock agent, no network. | nothing |
 | `livekit` | Working. Real WebRTC through a LiveKit server. | `livekit` extra, server URL and API key |
 | `websocket` | Working. PCM over a WebSocket, for custom, FastAPI or Pipecat agents. | `websocket` extra, a `ws://` or `wss://` URL |
-| `sip` | Stub. Raises `NotImplementedError` with guidance. | not implemented |
+| `sip` | Working. Real outbound PSTN/SIP dialing via LiveKit SIP trunk. | `livekit` (or `sip`) extra, LiveKit credentials and outbound SIP trunk ID |
 
 ## loopback
 
@@ -94,14 +94,40 @@ Like LiveKit, incoming audio is placed on a timeline at its arrival time, and th
 
 The integration tests in `tests/test_websocket_transport.py` start a real server on an ephemeral local port and run full calls through it.
 
-## sip (stub)
+## sip
 
-`qsv.transports.sip.SipTransport` fixes the interface and raises `NotImplementedError` with this guidance. Two routes are planned:
+`qsv.transports.sip.SipTransport` places real outbound PSTN or SIP calls through a [LiveKit SIP outbound trunk](https://docs.livekit.io/sip/outbound-calls/), then reuses `LiveKitTransport` for WebRTC audio publishing, remote SIP audio recording, and arrival-time timeline scoring. Because the agent under test is dialed like any regular phone number or SIP URI, it works as a pure black box against **Vapi, Retell, Twilio, Bland, ElevenLabs, LiveKit Agents, or any SIP-reachable voice agent**.
 
-1. **LiveKit SIP outbound.** If the agent under test answers a phone number, create a room, have LiveKit's SIP service dial that number into the room with `LiveKitAPI().sip.create_sip_participant(...)` (outbound trunk id, `sip_call_to`, `wait_until_answered`), and let the caller join the same room through the existing LiveKit transport. The SIP participant's track carries the agent's audio. New code: the dial step and hang-up handling. This is the shortest path and keeps the audio plumbing already in place.
-2. **PJSUA2.** Register an account, place the call, and bridge an `AudioMediaPort` to `send_frame` and `recv_frame`. This gives wire-level control (codec choice, DTMF, RTP statistics) and is the right base for impairment testing with `tc netem`. Expect G.711 at 8 kHz, so scenarios should use `sample_rate: 8000`.
+### One-command recipe (dial any Vapi, Retell, LiveKit, or Twilio phone number)
 
-Either way the contract is the same: `connect` places the call, `send_frame` and `recv_frame` exchange one frame per tick in real time, `close` hangs up. Be careful about echo on telephony bridges, since the energy VAD will treat leaked caller audio on the agent channel as agent speech.
+```bash
+pip install -e ".[livekit]"   # or ".[sip]"
+export LIVEKIT_URL=wss://your-project.livekit.cloud
+export LIVEKIT_API_KEY=...
+export LIVEKIT_API_SECRET=...
+export LIVEKIT_SIP_TRUNK_ID=ST_your_outbound_trunk_id
+
+qsv bargein --transport sip --sip-uri +14155550199 \
+            --scenario examples/scenarios/real_speech_bargein.yaml \
+            --save-audio
+```
+
+You can also pass a SIP URI (`--sip-uri sip:agent@example.com`), override the trunk per run with `--sip-trunk-id`, or adjust the ringing/answer wait with `--sip-call-timeout-s` (default `30` s). `QSV_SIP_URI` is supported as an environment fallback for `--sip-uri`.
+
+### What happens per call
+
+1. `SipConfig.resolved()` validates `--sip-uri` (E.164 phone number, `tel:+...`, or `sip:`/`sips:` URI), `LIVEKIT_SIP_TRUNK_ID` (or `--sip-trunk-id`), and `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET`.
+2. The caller joins a fresh LiveKit room (`<room_prefix>-<call_id>`) and publishes its microphone track first so our audio subscriber is already attached before the callee answers (avoiding clipped greetings).
+3. `LiveKitAPI.sip.create_sip_participant(...)` dials `sip_call_to` into that room with `wait_until_answered=True` and `ringing_timeout` set to `--sip-call-timeout-s`.
+4. Once answered, `LiveKitTransport` waits for the remote SIP participant's audio track and records arrival-time audio for VAD scoring.
+5. On hang-up (`close()`), `SipTransport` disconnects the local WebRTC session, calls `room.remove_participant` on the SIP leg, and calls `room.delete_room` so calls are never left hung open on the trunk.
+
+### Error handling & telephony notes
+
+- Answer timeouts (`408` / `deadline_exceeded`), busy lines (`486` / `600`), rejected calls (`403` / `603`), unreachable numbers (`404` / `480`), trunk auth failures (`401` / `407`), and missing credentials all surface concise actionable errors and cleanly tear down the room.
+- Real STT-backed phone agents need intelligible speech rather than synthetic VAD tones. Start with [`examples/scenarios/real_speech_bargein.yaml`](../examples/scenarios/real_speech_bargein.yaml), which bundles 16 kHz CC BY 4.0 human speech clips under `examples/audio/`.
+- Telephony bridges narrowband audio to 8 kHz G.711; `qsv` resamples caller WAVs automatically to the scenario `sample_rate`. Watch for acoustic echo on poorly configured SIP bridges, since the energy VAD will treat leaked caller audio on the agent channel as agent speech.
+- Direct wire-level PJSUA2 SIP/RTP (for custom SDP codec negotiation, DTMF, and raw RTP stats) remains on the roadmap as an optional second backend.
 
 ## Writing a transport
 

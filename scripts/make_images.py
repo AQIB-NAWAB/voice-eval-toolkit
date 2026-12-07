@@ -271,7 +271,7 @@ def architecture_png() -> None:
     ax.text(
         7.0,
         4.72,
-        "loopback (mock)  |  LiveKit  |  WebSocket  |  SIP (stub)",
+        "loopback (mock)  |  LiveKit  |  WebSocket  |  SIP (LiveKit)",
         ha="center",
         fontsize=9.5,
         color=GRAY,
@@ -363,6 +363,38 @@ def main() -> int:
     site_images.mkdir(parents=True, exist_ok=True)
     for png in OUT.glob("*.png"):
         shutil.copy2(png, site_images / png.name)
+    demo_cmd = [
+        "load",
+        "--transport",
+        "loopback",
+        "--scenario",
+        "examples/scenarios/real_speech_bargein.yaml",
+        "--callers",
+        "10",
+        "--seed",
+        "1",
+        "--agent-opt",
+        "jitter_ms=160",
+        "--agent-opt",
+        "stop_jitter_ms=50",
+        "--mulaw",
+        "--packet-loss-pct",
+        "2",
+        "--burst-loss-ms",
+        "60",
+        "--jitter-ms",
+        "20",
+        "--snr-db",
+        "28",
+        "--noise-profile",
+        "cafe",
+        "--quiet",
+        "--out",
+        "qsv-report/site-demo",
+    ]
+    run_cli(demo_cmd)
+    shutil.copy2(ROOT / "qsv-report" / "site-demo" / "report.html", ROOT / "site" / "report.html")
+    print("wrote site/report.html")
     return 0
 
 

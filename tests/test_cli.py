@@ -106,10 +106,19 @@ def test_bad_scenario_and_bad_options_return_usage_error(capsys, tmp_path):
     capsys.readouterr()
 
 
-def test_sip_transport_explains_it_is_a_stub(capsys, tmp_path):
+def test_sip_transport_without_uri_fails_cleanly(monkeypatch, capsys, tmp_path):
+    for var in (
+        "LIVEKIT_URL",
+        "LIVEKIT_API_KEY",
+        "LIVEKIT_API_SECRET",
+        "LIVEKIT_SIP_TRUNK_ID",
+        "QSV_SIP_URI",
+    ):
+        monkeypatch.delenv(var, raising=False)
     code = main(["bargein", "--transport", "sip", "--out", str(tmp_path)])
-    assert code == 2
-    assert "not implemented" in capsys.readouterr().err
+    assert code == 1
+    err = capsys.readouterr().err
+    assert "--sip-uri" in err
 
 
 def test_fast_flag_rejected_for_real_transports(capsys, tmp_path):

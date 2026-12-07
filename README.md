@@ -8,11 +8,11 @@ The package is called `qsv` and ships one CLI with three tools:
 - **`qsv load`** is a simulated-caller load and eval runner. It starts N concurrent scripted callers from YAML scenarios and reports per-turn latency percentiles, barge-in results and (optionally) word error rate, as JSON, Markdown and a self-contained HTML call trace.
 - **`qsv diff`** compares two reports (for example `main` against a pull request) and exits 1 when stop latency, turn gap, yield rate, false interruptions, false stops or WER regress past the limits you set.
 
-Callers can talk over a degraded phone line (mu-law, bursty packet loss, jitter, background noise), and say backchannels like "mm-hm" that a good agent should talk through.
+Callers can talk over a degraded phone line (mu-law, bursty packet loss, jitter, and realistic `white` / `pink` / `babble` / `cafe` background noise), play bundled CC BY 4.0 real-speech WAV utterances, and say backchannels like "mm-hm" that a good agent should talk through.
 
-It is built by Aqib Nawab as part of the groundwork for QuickStart AI, an open-source voice agent infrastructure project that is still in development. Nothing here claims production traffic. The numbers in this README come from the bundled mock agent and a local LiveKit dev server, and they say so.
+It is built by Aqib Nawab as part of the groundwork for QuickStart AI, an open-source voice agent infrastructure project that is still in development. Loopback CI ground-truth numbers (bundled mock agent) and live LiveKit Cloud voice-agent runs are kept strictly separate and labeled explicitly below.
 
-[Landing page](https://voice-eval-toolkit.vercel.app) | [Docs](docs) | [Research notes](docs/research.md) | Related: [telephony-wer-bench](https://github.com/AQIB-NAWAB/telephony-wer-bench)
+[Landing page](https://voice-eval-toolkit.vercel.app) | [Live Interactive Call Trace (Loopback)](https://voice-eval-toolkit.vercel.app/report.html) | [Real LiveKit Cloud Trace](https://voice-eval-toolkit.vercel.app/livekit-report.html) | [Docs](docs) | [Research notes](docs/research.md) | Related: [telephony-wer-bench](https://github.com/AQIB-NAWAB/telephony-wer-bench)
 
 ![Timeline of one loopback call. The caller interrupts the agent and the agent goes quiet 200 ms later.](docs/images/bargein-timeline.png)
 
@@ -26,7 +26,7 @@ Pipecat and LiveKit Agents already emit good per-stage timings (TTFB, LLM time t
 
 ![Architecture: scenario YAML feeds simulated callers, which talk through a transport (loopback, LiveKit or SIP) to the voice agent. Both audio streams are recorded, run through a VAD, scored, and written to a report or exported over OpenTelemetry.](docs/images/architecture.png)
 
-*Scenario in, audio through a transport, metrics out. SIP is a stub for now.*
+*Scenario in, audio through a transport (`loopback`, `livekit`, `websocket`, or LiveKit `sip`), metrics and interactive HTML trace out.*
 
 ## Quickstart
 
@@ -78,7 +78,7 @@ The images in this README are regenerated from real runs with `python scripts/ma
 
 | Extra | Adds | Needed for |
 | --- | --- | --- |
-| `livekit` | `livekit`, `livekit-api` | `--transport livekit` |
+| `livekit` / `sip` | `livekit`, `livekit-api` | `--transport livekit` and `--transport sip` |
 | `websocket` | `websockets` | `--transport websocket` |
 | `otel` | OpenTelemetry SDK and OTLP/HTTP exporter | Langfuse, Phoenix or any OTLP export |
 | `wer` | `jiwer` | WER through jiwer (a built-in scorer is used without it) |
@@ -108,15 +108,37 @@ qsv load --scenario examples/scenarios/telephony_wer.yaml --callers 50 \
 qsv validate examples/scenarios/*.yaml
 ```
 
-### Degraded phone lines
+### Degraded phone lines & ambient noise presets
 
 ```bash
-# The same barge-in test over 8 kHz mu-law with 3% bursty loss, 30 ms jitter and 25 dB SNR noise
+# Barge-in test over 8 kHz mu-law with 3% bursty loss, 30 ms jitter and 25 dB SNR cafe noise
 qsv load --scenario examples/scenarios/barge_in.yaml --callers 20 \
-         --mulaw --packet-loss-pct 3 --burst-loss-ms 60 --jitter-ms 30 --snr-db 25
+         --mulaw --packet-loss-pct 3 --burst-loss-ms 60 --jitter-ms 30 \
+         --snr-db 25 --noise-profile cafe
 ```
 
-Impairments are applied to the caller audio before it reaches any transport, and are seeded, so a run is repeatable. The analyser scores the clean caller track. Against the mock agent (20 callers, seed 1), this line moved barge-in stop p95 from 200 ms to 421 ms and turn gap p95 from 780 ms to 860 ms. At 20 dB SNR, the noise sits above the mock agent's -45 dBFS VAD threshold and it never replies. Those are facts about the mock's simple energy VAD, which is exactly the kind of thing the impairments are there to expose in a real agent. See [examples/scenarios/degraded_line.yaml](examples/scenarios/degraded_line.yaml).
+Available `--noise-profile` (or YAML `impairments.noise_profile`) presets:
+
+- `white` (default): flat-spectrum broadband noise.
+- `pink`: 1/f spectral slope (warm room / HVAC ambience).
+- `babble`: deterministic multi-talker speech-shaped background chatter (250–3000 Hz vocal formants + syllabic modulation).
+- `cafe`: room bed + distant multi-talker babble + sparse transient dishware/cup clinks to stress VAD false triggers.
+
+Impairments are applied to the caller audio before it reaches any transport, and are seeded, so a run is repeatable. The analyser scores the clean caller track. Against the mock agent (20 callers, seed 1, white noise), this line moved barge-in stop p95 from 200 ms to 421 ms and turn gap p95 from 780 ms to 860 ms. At 20 dB SNR, the noise sits above the mock agent's -45 dBFS VAD threshold and it never replies. Those are facts about the mock's simple energy VAD, which is exactly the kind of thing the impairments are there to expose in a real agent. See [examples/scenarios/degraded_line.yaml](examples/scenarios/degraded_line.yaml).
+
+### Real-speech caller pack (ready for real STT agents)
+
+Synthetic caller audio works for energy-VAD and loopback CI tests, but real STT-backed voice agents need real human speech. `qsv` bundles a 16 kHz mono WAV clip pack under [`examples/audio/`](examples/audio) (derived from LibriSpeech `test-clean`, CC BY 4.0) covering an opening request, mid-sentence interruption, short backchannel, and follow-up utterance, wired into [`examples/scenarios/real_speech_bargein.yaml`](examples/scenarios/real_speech_bargein.yaml) with ground-truth `expected_transcript` fields for real WER scoring:
+
+```bash
+# Sanity-check the real-speech scenario locally on loopback
+qsv bargein --transport loopback --scenario examples/scenarios/real_speech_bargein.yaml
+
+# Run the same real-speech scenario over a noisy cafe line
+qsv load --transport loopback --scenario examples/scenarios/real_speech_bargein.yaml \
+         --callers 10 --mulaw --packet-loss-pct 2 --burst-loss-ms 60 \
+         --jitter-ms 20 --snr-db 28 --noise-profile cafe
+```
 
 ### Backchannels
 
@@ -152,6 +174,24 @@ JSON control frames (`start`, `ready`, `transcript`, `stop`) plus binary 16-bit 
 
 Exit codes: `0` success, `1` a limit failed or every call failed, `2` bad usage or configuration.
 
+### Against any phone number or SIP URI (Vapi, Retell, Twilio, LiveKit SIP)
+
+Dial any PSTN phone number (E.164) or SIP URI through a LiveKit outbound SIP trunk with a single command:
+
+```bash
+pip install -e ".[livekit]"
+export LIVEKIT_URL=wss://your-project.livekit.cloud
+export LIVEKIT_API_KEY=...
+export LIVEKIT_API_SECRET=...
+export LIVEKIT_SIP_TRUNK_ID=ST_your_outbound_trunk_id
+
+qsv bargein --transport sip --sip-uri +14155550199 \
+            --scenario examples/scenarios/real_speech_bargein.yaml \
+            --sip-call-timeout-s 30 --save-audio
+```
+
+`qsv` joins a fresh LiveKit room first so no greeting audio is clipped, calls `LiveKitAPI.sip.create_sip_participant(..., wait_until_answered=True)`, scores arrival-time caller/agent audio, and cleanly disconnects the SIP participant and deletes the room on teardown. Pass `--sip-trunk-id` to override `LIVEKIT_SIP_TRUNK_ID`, or dial a SIP URI directly (`--sip-uri sip:agent@example.com`). See [docs/transports.md](docs/transports.md#sip).
+
 ### Against LiveKit
 
 ```bash
@@ -164,6 +204,17 @@ qsv load --transport livekit --scenario examples/scenarios/basic.yaml --callers 
 ```
 
 Each call joins its own room (`qsv-<call id>`), publishes the caller audio as a microphone track and records the agent's audio track. To try it without an agent of your own, run `livekit-server --dev` and `python examples/livekit_mock_agent.py` (see [docs/transports.md](docs/transports.md)).
+
+### Real LiveKit Cloud voice-agent run (non-mock)
+
+To separate real voice-agent behavior from the loopback mock numbers above, we ran `qsv bargein` and `qsv load` over **LiveKit Cloud WebRTC** using our bundled 16 kHz CC BY 4.0 real-speech clips against a live cascaded agent worker (`acme-dental-receptionist`: Silero VAD, Deepgram Nova-3 STT, Groq Llama 3.3 70B LLM, Deepgram Aura-2 TTS; interrupting the agent's spoken greeting at 1200 ms, followed by a quiet turn). Full saved reports live in [docs/reports/livekit-bargein/](docs/reports/livekit-bargein/report.md) and [docs/reports/livekit-load/](docs/reports/livekit-load/report.md) (and interactively at [livekit-report.html](https://voice-eval-toolkit.vercel.app/livekit-report.html)):
+
+| Run (LiveKit Cloud, real speech) | Calls ok | Time to first audio | Barge-in stop latency | Yielded | Live STT WER (corpus) | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `qsv bargein` (1 call, 2 turns) | 1/1 | 2520 ms | 1180 ms | 1/1 (100%) | 14.8% (4/27 words) | 33.3% WER during barge-in overlap (first 4 words clipped) vs **0.0% WER** (15/15) on quiet turn; 40 ms trailing audio blip flagged as false interruption |
+| `qsv load` (3 concurrent calls, 2 s ramp) | 2/3 (67%) | p50 1780 ms (max 1800 ms) | 1020 ms | 1/1 (100%) | 13.0% (7/54 words) | 1/3 calls timed out waiting 30 s for agent track under simultaneous load; **0.0% WER** (30/30) on both quiet turns vs 25–33% during barge-in overlap |
+
+In both runs, `qsv` also flagged that zero post-turn LLM replies arrived within the 8 s response timeout (`timed_out_turns: [0, 1]`) even while Silero VAD, Deepgram Nova-3 STT, barge-in cancellation, and Deepgram Aura-2 TTS were all active — showing the kind of end-to-end production issue black-box audio evaluation surfaces immediately.
 
 ### Exporting traces to Langfuse or Phoenix
 
@@ -209,6 +260,7 @@ impairments:                         # optional degraded phone line on the calle
   burst_loss_ms: 60
   jitter_ms: 20
   snr_db: 25
+  noise_profile: cafe                # white | pink | babble | cafe
 agent:                               # loopback mock agent settings
   endpointing_ms: 500
   stop_latency_ms: 100
@@ -237,12 +289,12 @@ All timings are measured from the recorded audio with a VAD on both channels. Sh
 
 ## What is real and what is simulated
 
-- The **loopback** mock agent is a simulation. Its STT transcripts are fabricated from the scenario text with a configurable error rate, so WER on loopback only proves the plumbing. WER against a real agent needs one that publishes caller transcripts (LiveKit Agents does, on the `lk.transcription` text stream).
-- The **LiveKit** transport has been exercised end to end against a local `livekit-server --dev` and the bundled mock agent (an optional integration test, `QSV_LIVEKIT_INTEGRATION=1`). It has not been run against LiveKit Cloud or a production agent worker.
-- The **WebSocket** transport is tested with real calls over a local socket against the bundled mock agent (integration tests start a server on an ephemeral port). It has not been run against a third-party agent yet.
-- **Impairments** are a model of a bad line (filters, G.711 codec, a jitter buffer, a Gilbert-Elliott loss process, white noise), not a recording of a real network. They are good for comparing agents and catching regressions, not for predicting a specific carrier.
-- The **SIP** transport is a stub that raises `NotImplementedError` with guidance. See the roadmap.
-- Synthetic caller speech is not intelligible. It is built to behave like speech for an energy VAD (voiced spectrum, syllable-rate wobble). Agents that run a real STT need real recorded audio via `audio:` turns.
+- **Loopback CI ground truth vs live voice agents:** The quickstart charts, histograms, and [loopback interactive trace](https://voice-eval-toolkit.vercel.app/report.html) come from the bundled **loopback** mock agent (CI ground truth). The separate **Real LiveKit Cloud voice-agent run** table above and [docs/reports/](docs/reports) ([livekit-report.html](https://voice-eval-toolkit.vercel.app/livekit-report.html)) come from real, unedited WebRTC calls against a live Silero + Deepgram Nova-3 + Deepgram Aura-2 worker on LiveKit Cloud.
+- The **LiveKit** transport has been exercised end to end against both a local `livekit-server --dev` (`QSV_LIVEKIT_INTEGRATION=1`) and LiveKit Cloud with real STT transcription (`lk.transcription`) and WebRTC audio (`publish_options.dtx = False` avoids `libwebrtc` Opus PT 111 BUNDLE collisions).
+- The **SIP** transport implements real LiveKit SIP outbound dialing (`create_sip_participant` with `wait_until_answered=True`), error mapping for busy/rejected/timeout calls, and clean room + SIP participant hang-up on teardown, verified with mocked LiveKit API & round-trip tests in `tests/test_sip_transport.py`. Supply `LIVEKIT_SIP_TRUNK_ID` and `--sip-uri` to dial any live Vapi, Retell, Twilio, or LiveKit phone number.
+- The **WebSocket** transport is tested with real calls over a local socket against the bundled mock agent (integration tests start a server on an ephemeral port).
+- **Impairments** are deterministic seeded models of a degraded line (filters, G.711 codec, jitter buffer, Gilbert-Elliott burst loss, and `white` / `pink` / `babble` / `cafe` background noise). They are great for reproducible comparisons and CI regression gates, not for predicting a specific carrier.
+- **Caller audio:** Synthetic speech is VAD-realistic but not intelligible to real STT. For real STT-backed agents, use the bundled CC BY 4.0 16 kHz real-speech WAV pack in [`examples/audio/`](examples/audio) via [`examples/scenarios/real_speech_bargein.yaml`](examples/scenarios/real_speech_bargein.yaml), or supply your own `audio:` WAV files.
 
 ## Project layout
 
@@ -250,7 +302,7 @@ All timings are measured from the recorded audio with a VAD on both channels. Sh
 src/qsv/
   audio.py          synthetic speech, resampling, WAV, mu-law
   vad.py            energy VAD, optional WebRTC VAD, SpeechGate and segments
-  impair.py         caller line impairments: mu-law, packet loss, jitter, noise
+  impair.py         caller line impairments: mu-law, packet loss, jitter, white/pink/babble/cafe noise
   scenario.py       YAML scenarios and caller audio
   caller.py         the tick-driven scripted caller
   session.py        run one call over a transport and analyse it
@@ -260,18 +312,18 @@ src/qsv/
   html_report.py    self-contained HTML call-trace report
   diff.py           qsv diff: compare two reports, CI regression gates
   observability.py  OpenTelemetry export (optional)
-  transports/       base, loopback, livekit_transport, websocket_transport, sip (stub)
+  transports/       base, loopback, livekit_transport, websocket_transport, sip (LiveKit SIP outbound)
   cli.py            qsv bargein | load | validate | diff
-examples/           scenarios, LiveKit and WebSocket mock agents
-site/               the static landing page (deployed on Vercel)
-scripts/            make_images.py regenerates docs/images
+examples/           real-speech CC BY 4.0 WAV pack, scenarios, LiveKit and WebSocket mock agents
+site/               static landing page + live report.html demo (deployed on Vercel)
+scripts/            make_images.py regenerates docs/images and site/report.html
 ```
 
 ## Roadmap
 
-- SIP transport: LiveKit SIP outbound dialing first, then PJSUA2 for wire-level tests (see [docs/transports.md](docs/transports.md)).
+- Direct wire-level SIP/RTP via PJSUA2 (alongside the implemented LiveKit SIP outbound transport) for codec negotiation, DTMF, and `tc netem` tests.
 - A native Pipecat transport (Pipecat agents can already be tested through `--transport websocket`).
-- Crosstalk and recorded real-world noise as impairments, next to the current white noise.
+- Recorded real-world acoustic crosstalk and echo impairments alongside the seeded `white` / `pink` / `babble` / `cafe` profiles.
 - A semantic turn-detection comparison mode: VAD only, transcript triggered and model based, on the same scenarios.
 - Streaming-STT WER under telephony impairments. This now lives in its own project, [telephony-wer-bench](https://github.com/AQIB-NAWAB/telephony-wer-bench).
 - A published results page for QuickStart AI once there is something real to measure, with method and limitations stated.

@@ -37,6 +37,7 @@ Issues = "https://github.com/AQIB-NAWAB/voice-eval-toolkit/issues"
 
 [project.optional-dependencies]
 livekit = ["livekit>=1.0", "livekit-api>=1.0"]
+sip = ["livekit>=1.0", "livekit-api>=1.0"]
 websocket = ["websockets>=12.0"]
 otel = [
     "opentelemetry-sdk>=1.25",

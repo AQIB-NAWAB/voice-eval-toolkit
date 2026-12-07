@@ -10,8 +10,9 @@ dist/
 .coverage
 htmlcov/
 qsv-report/
-reports/
+/reports/
 *.wav
 !tests/data/*.wav
+!examples/audio/*.wav
 .DS_Store
 .env

@@ -170,10 +170,17 @@ def _render_timeline_svg(call: dict[str, Any], width: int = 960, height: int = 2
                 f'font-weight="600">{_esc(tag)}</text>'
             )
             if yielded and lat is not None:
-                x_stop = sx(c_start + lat / 1000.0)
+                stop_s = c_start + lat / 1000.0
+                x_stop = sx(stop_s)
+                mid_y = caller_y + bar_h + 16
+                stop_tip = f"Turn {t['index']} agent stopped at {stop_s:.2f}s ({lat:.0f} ms)"
                 parts.append(
-                    f'<line x1="{x:.1f}" y1="{caller_y + bar_h + 16}" x2="{x_stop:.1f}" '
-                    f'y2="{caller_y + bar_h + 16}" stroke="#bc8cff" stroke-width="2"/>'
+                    f'<line class="seg-bar" x1="{x:.1f}" y1="{mid_y}" x2="{x_stop:.1f}" '
+                    f'y2="{mid_y}" stroke="#bc8cff" stroke-width="2.2" data-tip="{_esc(stop_tip)}"/>'
+                )
+                parts.append(
+                    f'<line x1="{x_stop:.1f}" y1="{mid_y - 5}" x2="{x_stop:.1f}" y2="{mid_y + 5}" '
+                    f'stroke="#bc8cff" stroke-width="2"/>'
                 )
         if t.get("false_interruption") and t.get("agent_onset_s") is not None:
             fx = sx(float(t["agent_onset_s"]))
@@ -435,6 +442,7 @@ _STYLE = """
     border: 1px solid var(--border);
     border-radius: 8px;
   }
+  .table-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #21262d; }
   th {
@@ -622,6 +630,20 @@ _SCRIPT_TEMPLATE = """
           `<text x="${(x + 6).toFixed(1)}" y="${padT - 10}" fill="${col}" `
           + `font-size="10" font-weight="600">${esc(tag)}</text>`
         );
+        if (yld && lat != null) {
+          const stopS = t.caller_start_s + lat / 1000;
+          const xStop = sx(stopS);
+          const midY = callerY + barH + 16;
+          const stopTip = `Turn ${t.index} agent stopped at ${stopS.toFixed(2)}s (${Math.round(lat)} ms)`;
+          p.push(
+            `<line class="seg-bar" x1="${x.toFixed(1)}" y1="${midY}" x2="${xStop.toFixed(1)}" `
+            + `y2="${midY}" stroke="#bc8cff" stroke-width="2.2" data-tip="${esc(stopTip)}"/>`
+          );
+          p.push(
+            `<line x1="${xStop.toFixed(1)}" y1="${midY - 5}" x2="${xStop.toFixed(1)}" `
+            + `y2="${midY + 5}" stroke="#bc8cff" stroke-width="2"/>`
+          );
+        }
       }
       if (t.false_interruption && t.agent_onset_s != null) {
         const fx = sx(t.agent_onset_s);
@@ -670,9 +692,10 @@ _SCRIPT_TEMPLATE = """
       return `<tr><td>${t.index}</td><td>${badge}</td><td>${win}</td><td>${gap}</td>`
         + `<td>${outcome}</td><td>${Math.round(t.overlap_ms)} ms</td><td>${wer}</td></tr>`;
     }).join("");
-    turnHost.innerHTML = "<table><thead><tr><th>#</th><th>Type</th><th>Caller window</th>"
+    turnHost.innerHTML = '<div class="table-wrap"><table><thead><tr>'
+      + "<th>#</th><th>Type</th><th>Caller window</th>"
       + "<th>Turn gap</th><th>Outcome</th><th>Overlap</th><th>WER</th></tr></thead>"
-      + `<tbody>${rows}</tbody></table>`;
+      + `<tbody>${rows}</tbody></table></div>`;
   }
 
   function update() {
@@ -732,6 +755,11 @@ _SCRIPT_TEMPLATE = """
   }
   document.querySelectorAll("tr.call-row").forEach(tr => {
     tr.addEventListener("click", () => { activeIdx = Number(tr.dataset.idx); update(); });
+  });
+  document.addEventListener("keydown", ev => {
+    if (!CALLS.length || ev.target.tagName === "SELECT" || ev.target.tagName === "INPUT") return;
+    if (ev.key === "ArrowLeft") { activeIdx = (activeIdx - 1 + CALLS.length) % CALLS.length; update(); }
+    if (ev.key === "ArrowRight") { activeIdx = (activeIdx + 1) % CALLS.length; update(); }
   });
   if (CALLS.length) update();
   else bindTooltips();
@@ -802,7 +830,11 @@ def render_html(report: dict[str, Any]) -> str:
         if imp.get("jitter_ms"):
             imp_parts.append(f"jitter {imp['jitter_ms']:g}ms")
         if imp.get("snr_db") is not None:
-            imp_parts.append(f"SNR {imp['snr_db']:g}dB")
+            prof = imp.get("noise_profile")
+            snr_s = f"SNR {imp['snr_db']:g}dB"
+            if prof and prof != "white":
+                snr_s += f" ({prof})"
+            imp_parts.append(snr_s)
         meta_badges.append(f'<span class="badge badge-warn">Impaired: {_esc(", ".join(imp_parts))}</span>')
 
     if assertions:
@@ -835,7 +867,7 @@ def render_html(report: dict[str, Any]) -> str:
         (
             "Barge-in Stop (p50 / p95)",
             f"{_fmt_num(stop_stats.get('p50'))} / {_fmt_num(stop_stats.get('p95'))} ms",
-            f"yielded {y_cnt}/{a_cnt} ({yr_str})",
+            f"p99 {_fmt_num(stop_stats.get('p99'))} ms · yielded {y_cnt}/{a_cnt} ({yr_str})",
             "ok" if (yr is None or yr >= 0.9) else "warn",
         ),
         (
@@ -892,8 +924,9 @@ def render_html(report: dict[str, Any]) -> str:
             )
         assertions_section = (
             '<section class="panel"><h2>Assertions</h2>'
+            '<div class="table-wrap">'
             "<table><thead><tr><th>Check</th><th>Limit</th><th>Actual</th><th>Result</th></tr></thead>"
-            f'<tbody>{"".join(rows)}</tbody></table></section>'
+            f'<tbody>{"".join(rows)}</tbody></table></div></section>'
         )
 
     calls_rows: list[str] = []
@@ -928,6 +961,8 @@ def render_html(report: dict[str, Any]) -> str:
         "__FIRST_IDX__", str(first_idx)
     )
     scenario_esc = _esc(run.get("scenario", "unknown"))
+    desc_text = str(run.get("description") or "").strip()
+    desc_html = f'\n      <p class="sub" style="margin-top:4px;">{_esc(desc_text)}</p>' if desc_text else ""
     run_id_esc = _esc(run.get("id", "run"))
     started_esc = _esc(run.get("started_utc", ""))
     wall_esc = _esc(run.get("wall_time_s", 0))
@@ -948,7 +983,7 @@ def render_html(report: dict[str, Any]) -> str:
         "    <div>\n"
         f"      <h1>qsv call-trace report: {scenario_esc}</h1>\n"
         f'      <p class="sub">Run <code>{run_id_esc}</code> · {started_esc} UTC · '
-        f"wall time {wall_esc}s</p>\n"
+        f"wall time {wall_esc}s</p>{desc_html}\n"
         "    </div>\n"
         f'    <div class="badges">{"".join(meta_badges)}</div>\n'
         "  </header>\n"
@@ -987,9 +1022,11 @@ def render_html(report: dict[str, Any]) -> str:
         f"  {assertions_section}\n"
         '  <section class="panel">\n'
         f"    <h2>Calls ({len(calls)})</h2>\n"
+        '    <div class="table-wrap">\n'
         "    <table><thead><tr><th>Call ID</th><th>Status</th><th>Turns</th><th>Gap p50</th>"
         "<th>Stop (ms)</th><th>False int.</th><th>False stops</th><th>WER</th></tr></thead>"
         f'<tbody id="calls-tbody">{"".join(calls_rows)}</tbody></table>\n'
+        "    </div>\n"
         "  </section>\n"
         f"  <footer>Generated by qsv {ver_esc} · Self-contained report (no external assets)</footer>\n"
         "</div>\n"

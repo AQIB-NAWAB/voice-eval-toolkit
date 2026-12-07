@@ -141,7 +141,17 @@ figcaption {
 
 .hero-fig img { border-color: #cfc3b4; }
 
-.links a { margin-right: 18px; font-weight: 600; }
+.links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.links a { font-weight: 600; }
+.links a.cta {
+  display: inline-block;
+  background: var(--accent);
+  color: #fffaf2;
+  text-decoration: none;
+  padding: 8px 16px;
+  border-radius: 3px;
+}
+.links a.cta:hover { background: var(--accent-dark); color: #fffaf2; }
 
 .test-grid {
   display: grid;

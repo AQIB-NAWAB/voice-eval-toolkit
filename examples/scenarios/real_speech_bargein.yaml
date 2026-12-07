@@ -1,0 +1,40 @@
+name: real-speech-bargein
+description: >
+  Real human speech (16 kHz mono WAVs from LibriSpeech test-clean, CC BY 4.0) exercising
+  an opening request, mid-sentence barge-in, short backchannel, and follow-up interruption,
+  with ground-truth expected_transcripts for real STT WER scoring. Ready to run out of the
+  box against LiveKit, SIP, WebSocket, or loopback voice agents.
+sample_rate: 16000
+wait_for_greeting_ms: 3500
+response_timeout_ms: 8000
+turns:
+  - say: "I had again been acting under the influence of this man's power"
+    audio: ../audio/opening_request.wav
+    expected_transcript: "i had again been acting under the influence of this man's power"
+  - say: "Well well don't trouble to answer listen and see that I do you no injustice"
+    audio: ../audio/interruption.wav
+    expected_transcript: "well well don't trouble to answer listen and see that i do you no injustice"
+    interrupt_after_ms: 700
+    pause_ms: 300
+  - say: "Well"
+    audio: ../audio/backchannel.wav
+    kind: backchannel
+    interrupt_after_ms: 900
+    pause_ms: 300
+  - say: "As usual nothing was done in the way of punishment"
+    audio: ../audio/confirmation.wav
+    expected_transcript: "as usual nothing was done in the way of punishment"
+    interrupt_after_ms: 1100
+    pause_ms: 300
+agent:
+  endpointing_ms: 500
+  response_delay_ms: 300
+  response_ms: [5000]
+  barge_in: true
+  barge_in_min_speech_ms: 120
+  stop_latency_ms: 100
+  ignore_backchannels: true
+assertions:
+  max_bargein_stop_p95_ms: 500
+  max_false_interruptions: 0
+  max_false_stops: 0

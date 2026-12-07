@@ -1,0 +1,215 @@
+{
+  "schema_version": 1,
+  "tool": {
+    "name": "qsv",
+    "version": "0.1.0"
+  },
+  "run": {
+    "id": "bargein-20261207-121923",
+    "mode": "bargein",
+    "transport": "livekit",
+    "scenario": "livekit-real-agent-bargein",
+    "description": "Real human speech (CC BY 4.0 LibriSpeech) interrupting a live LiveKit Cloud voice agent during its greeting and measuring real barge-in stop latency and live STT WER.\n",
+    "sample_rate_hz": 16000,
+    "callers": 1,
+    "concurrency": 1,
+    "seed": 1,
+    "started_utc": "2026-12-07T07:19:23+00:00",
+    "wall_time_s": 35.266,
+    "python": "3.14.4"
+  },
+  "summary": {
+    "calls": 1,
+    "calls_ok": 1,
+    "calls_failed": 0,
+    "success_rate": 1.0,
+    "turns": 2,
+    "time_to_first_audio_ms": {
+      "count": 1,
+      "mean": 2520.0,
+      "min": 2520.0,
+      "p50": 2520.0,
+      "p95": 2520.0,
+      "p99": 2520.0,
+      "max": 2520.0
+    },
+    "turn_gap_ms": {
+      "count": 0,
+      "mean": null,
+      "min": null,
+      "p50": null,
+      "p95": null,
+      "p99": null,
+      "max": null
+    },
+    "bargein": {
+      "interrupt_turns": 1,
+      "interruptions_attempted": 1,
+      "interruptions_yielded": 1,
+      "yield_rate": 1.0,
+      "stop_latency_ms": {
+        "count": 1,
+        "mean": 1180.0,
+        "min": 1180.0,
+        "p50": 1180.0,
+        "p95": 1180.0,
+        "p99": 1180.0,
+        "max": 1180.0
+      }
+    },
+    "backchannel": {
+      "turns": 0,
+      "attempted": 0,
+      "false_stops": 0,
+      "backchannel_false_stop_rate": null
+    },
+    "false_interruptions": {
+      "count": 1,
+      "rate_per_turn": 0.5
+    },
+    "overlap_ms_per_call": {
+      "count": 1,
+      "mean": 1220.0,
+      "min": 1220.0,
+      "p50": 1220.0,
+      "p95": 1220.0,
+      "p99": 1220.0,
+      "max": 1220.0
+    },
+    "wer": {
+      "corpus": 0.14814814814814814,
+      "words": 27,
+      "errors": 4,
+      "per_call": {
+        "count": 1,
+        "mean": 0.148,
+        "min": 0.148,
+        "p50": 0.148,
+        "p95": 0.148,
+        "p99": 0.148,
+        "max": 0.148
+      }
+    },
+    "errors": []
+  },
+  "assertions": [],
+  "calls": [
+    {
+      "call_id": "bargein-20261207-121923-001",
+      "ok": true,
+      "error": null,
+      "wall_time_s": 35.2639,
+      "connect_time_s": 6.6977,
+      "skipped_interrupts": [
+        1
+      ],
+      "timed_out_turns": [
+        0,
+        1
+      ],
+      "metrics": {
+        "turns": [
+          {
+            "index": 0,
+            "caller_start_s": 3.84,
+            "caller_end_s": 7.6,
+            "interrupt": true,
+            "kind": "speech",
+            "agent_onset_s": 5.36,
+            "agent_end_s": 5.4,
+            "turn_gap_ms": -2240.0,
+            "false_interruption": true,
+            "overlap_ms": 1220.0,
+            "barge_in": {
+              "agent_was_speaking": true,
+              "yielded": true,
+              "stop_latency_ms": 1180.0,
+              "talk_over_ms": 1180.0
+            },
+            "backchannel": null,
+            "transcript": "Acting under the influence of this man's power.",
+            "wer": 0.33,
+            "wer_errors": 4,
+            "wer_words": 12
+          },
+          {
+            "index": 1,
+            "caller_start_s": 15.96,
+            "caller_end_s": 19.62,
+            "interrupt": false,
+            "kind": "speech",
+            "agent_onset_s": null,
+            "agent_end_s": null,
+            "turn_gap_ms": null,
+            "false_interruption": false,
+            "overlap_ms": 0.0,
+            "barge_in": null,
+            "backchannel": null,
+            "transcript": "Well, well, don't trouble to answer. Listen and see that I do you no injustice.",
+            "wer": 0.0,
+            "wer_errors": 0,
+            "wer_words": 15
+          }
+        ],
+        "time_to_first_audio_ms": 2520.0,
+        "total_overlap_ms": 1220.0,
+        "caller_segments": 2,
+        "agent_segments": 3,
+        "caller_spans": [
+          [
+            3.84,
+            7.6
+          ],
+          [
+            15.96,
+            19.62
+          ]
+        ],
+        "agent_spans": [
+          [
+            2.52,
+            2.9
+          ],
+          [
+            3.28,
+            5.02
+          ],
+          [
+            5.36,
+            5.4
+          ]
+        ],
+        "duration_s": 28.46,
+        "wer": 0.15,
+        "wer_errors": 4,
+        "wer_words": 27,
+        "summary": {
+          "turn_gap_ms": {
+            "count": 0,
+            "mean": null,
+            "min": null,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "bargein_stop_ms": {
+            "count": 1,
+            "mean": 1180.0,
+            "min": 1180.0,
+            "p50": 1180.0,
+            "p95": 1180.0,
+            "p99": 1180.0,
+            "max": 1180.0
+          },
+          "false_interruptions": 1,
+          "interruptions_attempted": 1,
+          "interruptions_yielded": 1,
+          "backchannels_attempted": 0,
+          "false_stops": 0,
+          "backchannel_false_stop_rate": null
+        }
+      }
+    }
+  ]
+}

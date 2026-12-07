@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qsv trace report: livekit-real-agent-bargein</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --blue: #58a6ff;
+    --green: #3fb950;
+    --purple: #bc8cff;
+    --amber: #d29922;
+    --red: #f85149;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.5;
+  }
+  code, pre {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.9em;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  h1 { margin: 0 0 6px; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; }
+  h2 { margin: 0 0 12px; font-size: 1.05rem; font-weight: 600; color: var(--text); }
+  .sub { color: var(--muted); font-size: 0.9rem; margin: 0; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .badge {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    background: #21262d;
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .badge-ok {
+    border-color: rgba(63, 185, 80, 0.45);
+    color: var(--green);
+    background: rgba(63, 185, 80, 0.1);
+  }
+  .badge-warn {
+    border-color: rgba(210, 153, 34, 0.45);
+    color: var(--amber);
+    background: rgba(210, 153, 34, 0.1);
+  }
+  .badge-fail {
+    border-color: rgba(248, 81, 73, 0.45);
+    color: var(--red);
+    background: rgba(248, 81, 73, 0.1);
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .kpi {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .kpi-ok { border-top: 2px solid var(--green); }
+  .kpi-warn { border-top: 2px solid var(--amber); }
+  .kpi-fail { border-top: 2px solid var(--red); }
+  .kpi-neutral { border-top: 2px solid var(--blue); }
+  .kpi-label {
+    font-size: 0.78rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .kpi-value { font-size: 1.35rem; font-weight: 700; margin: 4px 0 2px; }
+  .kpi-sub { font-size: 0.8rem; color: var(--muted); }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    margin-bottom: 18px;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  select, button, input[type=range] {
+    background: #0d1117;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 0.85rem;
+  }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--blue); }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .timeline-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #0d1117;
+  }
+  .timeline-svg { display: block; }
+  .hist-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 14px;
+  }
+  .hist-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #21262d; }
+  th {
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  tr.call-row { cursor: pointer; }
+  tr.call-row:hover { background: rgba(88, 166, 255, 0.08); }
+  tr.call-row.active { background: rgba(88, 166, 255, 0.14); }
+  .pill {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 600;
+  }
+  .pill-ok { background: rgba(63, 185, 80, 0.15); color: var(--green); }
+  .pill-fail { background: rgba(248, 81, 73, 0.15); color: var(--red); }
+  .pill-warn { background: rgba(210, 153, 34, 0.15); color: var(--amber); }
+  .pill-bi { background: rgba(188, 140, 255, 0.15); color: var(--purple); }
+  .tooltip {
+    position: fixed;
+    pointer-events: none;
+    z-index: 99;
+    display: none;
+    background: #1f242c;
+    border: 1px solid var(--blue);
+    color: var(--text);
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    max-width: 320px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+  .call-meta { font-size: 0.82rem; color: var(--muted); margin-bottom: 10px; }
+  footer { color: var(--muted); font-size: 0.8rem; text-align: center; padding: 8px 0 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>qsv call-trace report: livekit-real-agent-bargein</h1>
+      <p class="sub">Run <code>bargein-20261207-121923</code> · 2026-12-07T07:19:23+00:00 UTC · wall time 35.266s</p>
+      <p class="sub" style="margin-top:4px;">Real human speech (CC BY 4.0 LibriSpeech) interrupting a live LiveKit Cloud voice agent during its greeting and measuring real barge-in stop latency and live STT WER.</p>
+    </div>
+    <div class="badges"><span class="badge">bargein</span><span class="badge">livekit</span><span class="badge">16000 Hz</span><span class="badge">seed 1</span></div>
+  </header>
+  <section class="kpis"><div class="kpi kpi-ok"><div class="kpi-label">Calls OK</div><div class="kpi-value">1/1</div><div class="kpi-sub">100% success · 2 turns</div></div><div class="kpi kpi-neutral"><div class="kpi-label">Turn Gap (p50 / p95)</div><div class="kpi-value">n/a / n/a ms</div><div class="kpi-sub">p99 n/a ms · max n/a ms</div></div><div class="kpi kpi-ok"><div class="kpi-label">Barge-in Stop (p50 / p95)</div><div class="kpi-value">1180 / 1180 ms</div><div class="kpi-sub">p99 1180 ms · yielded 1/1 (100%)</div></div><div class="kpi kpi-fail"><div class="kpi-label">False Interruptions</div><div class="kpi-value">1</div><div class="kpi-sub">agent cut caller off (50.0%)</div></div><div class="kpi kpi-neutral"><div class="kpi-label">Corpus WER</div><div class="kpi-value">14.8%</div><div class="kpi-sub">4 errors / 27 words</div></div></section>
+  <section class="panel">
+    <div class="toolbar">
+      <h2>Call Audio Timeline</h2>
+      <div class="controls">
+        <button id="prev-call" type="button">&larr; Prev</button>
+        <select id="call-select" aria-label="Select call"><option value="0" selected>bargein-20261207-121923-001 (ok)</option></select>
+        <button id="next-call" type="button">Next &rarr;</button>
+        <label style="font-size:0.8rem;color:var(--muted);">Zoom <input id="zoom-slider" type="range" min="1" max="4" step="0.5" value="1" style="vertical-align:middle;width:90px;"></label>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="swatch" style="background:#58a6ff"></i>Caller speech</span>
+      <span><i class="swatch" style="background:#3fb950"></i>Agent speech</span>
+      <span><i class="swatch" style="background:#bc8cff"></i>Barge-in (yielded)</span>
+      <span><i class="swatch" style="background:#d29922"></i>Backchannel (ok)</span>
+      <span><i class="swatch" style="background:#f85149"></i>False stop / cut-off / no-yield / overlap</span>
+    </div>
+    <div id="call-meta" class="call-meta"></div>
+    <div class="timeline-scroll" id="timeline-host"><svg class="timeline-svg" viewBox="0 0 960 230" width="960" height="230" role="img" aria-label="Call timeline for bargein-20261207-121923-001"><rect width="960" height="230" fill="#0d1117" rx="8"/><line x1="76.0" y1="36" x2="76.0" y2="196" stroke="#21262d" stroke-width="1"/><text x="76.0" y="218" text-anchor="middle" fill="#8b949e" font-size="11">0.0s</text><line x1="227.1" y1="36" x2="227.1" y2="196" stroke="#21262d" stroke-width="1"/><text x="227.1" y="218" text-anchor="middle" fill="#8b949e" font-size="11">5.0s</text><line x1="378.2" y1="36" x2="378.2" y2="196" stroke="#21262d" stroke-width="1"/><text x="378.2" y="218" text-anchor="middle" fill="#8b949e" font-size="11">10.0s</text><line x1="529.3" y1="36" x2="529.3" y2="196" stroke="#21262d" stroke-width="1"/><text x="529.3" y="218" text-anchor="middle" fill="#8b949e" font-size="11">15.0s</text><line x1="680.4" y1="36" x2="680.4" y2="196" stroke="#21262d" stroke-width="1"/><text x="680.4" y="218" text-anchor="middle" fill="#8b949e" font-size="11">20.0s</text><line x1="831.4" y1="36" x2="831.4" y2="196" stroke="#21262d" stroke-width="1"/><text x="831.4" y="218" text-anchor="middle" fill="#8b949e" font-size="11">25.0s</text><rect x="76" y="66" width="860" height="34" fill="#161b22" stroke="#21262d" rx="4"/><text x="64" y="87.0" text-anchor="end" fill="#58a6ff" font-size="12" font-weight="600">Caller</text><rect x="76" y="134" width="860" height="34" fill="#161b22" stroke="#21262d" rx="4"/><text x="64" y="155.0" text-anchor="end" fill="#3fb950" font-size="12" font-weight="600">Agent</text><rect x="192.0" y="66" width="35.7" height="102" fill="#f85149" fill-opacity="0.14"/><rect x="238.0" y="66" width="1.5" height="102" fill="#f85149" fill-opacity="0.14"/><rect class="seg-bar" x="192.0" y="70" width="113.6" height="26" rx="4" fill="#58a6ff" fill-opacity="0.88" data-tip="Caller speech: 3.84s - 7.60s (3760 ms)"/><rect class="seg-bar" x="558.3" y="70" width="110.6" height="26" rx="4" fill="#58a6ff" fill-opacity="0.88" data-tip="Caller speech: 15.96s - 19.62s (3660 ms)"/><rect class="seg-bar" x="152.1" y="138" width="11.5" height="26" rx="4" fill="#3fb950" fill-opacity="0.88" data-tip="Agent speech: 2.52s - 2.90s (380 ms)"/><rect class="seg-bar" x="175.1" y="138" width="52.6" height="26" rx="4" fill="#3fb950" fill-opacity="0.88" data-tip="Agent speech: 3.28s - 5.02s (1740 ms)"/><rect class="seg-bar" x="238.0" y="138" width="2.0" height="26" rx="4" fill="#3fb950" fill-opacity="0.88" data-tip="Agent speech: 5.36s - 5.40s (40 ms)"/><line x1="192.0" y1="38" x2="192.0" y2="196" stroke="#bc8cff" stroke-width="1.6" stroke-dasharray="5 3"/><polygon class="seg-bar" points="192.0,29 187.0,38 197.0,38" fill="#bc8cff" data-tip="Turn 0 barge-in at 3.84s: BI 1180ms"/><text x="198.0" y="32" fill="#bc8cff" font-size="10" font-weight="600">BI 1180ms</text><line class="seg-bar" x1="192.0" y1="116" x2="227.7" y2="116" stroke="#bc8cff" stroke-width="2.2" data-tip="Turn 0 agent stopped at 5.02s (1180 ms)"/><line x1="227.7" y1="111" x2="227.7" y2="121" stroke="#bc8cff" stroke-width="2"/><line x1="238.0" y1="128" x2="238.0" y2="174" stroke="#f85149" stroke-width="2" stroke-dasharray="3 2"/><text class="seg-bar" x="242.0" y="182" fill="#f85149" font-size="10" font-weight="600" data-tip="Turn 0 false interruption at 5.36s">CUT-OFF</text></svg></div>
+    <div id="turn-table-host" style="margin-top:14px;"></div>
+  </section>
+  <section class="panel">
+    <h2>Latency Histograms</h2>
+    <div class="hist-grid">
+      <div><svg class="hist-svg" viewBox="0 0 460 210" width="460" height="210" role="img" aria-label="Turn gap latency (ms)"><rect width="460" height="210" fill="#0d1117" rx="8"/><text x="42" y="22" fill="#e6edf3" font-size="13" font-weight="600">Turn gap latency (ms)</text><text x="230" y="111" text-anchor="middle" fill="#8b949e" font-size="12">No observations recorded</text></svg></div>
+      <div><svg class="hist-svg" viewBox="0 0 460 210" width="460" height="210" role="img" aria-label="Barge-in stop latency (ms)"><rect width="460" height="210" fill="#0d1117" rx="8"/><text x="42" y="22" fill="#e6edf3" font-size="13" font-weight="600">Barge-in stop latency (ms)</text><line x1="42" y1="176" x2="440" y2="176" stroke="#30363d" stroke-width="1"/><line x1="42" y1="36" x2="42" y2="176" stroke="#30363d" stroke-width="1"/><rect class="seg-bar" x="122.6" y="50.0" width="77.6" height="126.0" rx="2" fill="#bc8cff" fill-opacity="0.85" data-tip="1172-1184 ms: 1 turns"/><text x="42.0" y="198" text-anchor="middle" fill="#8b949e" font-size="10">1160 ms</text><text x="241.0" y="198" text-anchor="middle" fill="#8b949e" font-size="10">1190 ms</text><text x="440.0" y="198" text-anchor="middle" fill="#8b949e" font-size="10">1220 ms</text><text x="34" y="46" text-anchor="end" fill="#8b949e" font-size="10">1</text><text x="34" y="176" text-anchor="end" fill="#8b949e" font-size="10">0</text><line x1="174.7" y1="36" x2="174.7" y2="176" stroke="#e6edf3" stroke-width="1.4"/><text x="179.7" y="46" text-anchor="start" fill="#e6edf3" font-size="10" font-weight="600">p50 1180ms</text><line x1="174.7" y1="36" x2="174.7" y2="176" stroke="#d29922" stroke-width="1.4" stroke-dasharray="4 3"/><text x="179.7" y="59" text-anchor="start" fill="#d29922" font-size="10" font-weight="600">p95 1180ms</text></svg></div>
+    </div>
+  </section>
+  
+  <section class="panel">
+    <h2>Calls (1)</h2>
+    <div class="table-wrap">
+    <table><thead><tr><th>Call ID</th><th>Status</th><th>Turns</th><th>Gap p50</th><th>Stop (ms)</th><th>False int.</th><th>False stops</th><th>WER</th></tr></thead><tbody id="calls-tbody"><tr class="call-row" data-idx="0"><td><code>bargein-20261207-121923-001</code></td><td><span class="pill pill-ok">OK</span></td><td>2</td><td>n/a ms</td><td>1180 ms</td><td>1</td><td>0</td><td>15.0%</td></tr></tbody></table>
+    </div>
+  </section>
+  <footer>Generated by qsv 0.1.0 · Self-contained report (no external assets)</footer>
+</div>
+<div class="tooltip" id="tooltip"></div>
+<script>
+(function() {
+  const CALLS = [{"call_id":"bargein-20261207-121923-001","ok":true,"error":null,"wall_time_s":35.2639,"connect_time_s":6.6977,"skipped_interrupts":[1],"timed_out_turns":[0,1],"metrics":{"turns":[{"index":0,"caller_start_s":3.84,"caller_end_s":7.6,"interrupt":true,"kind":"speech","agent_onset_s":5.36,"agent_end_s":5.4,"turn_gap_ms":-2240.0,"false_interruption":true,"overlap_ms":1220.0,"barge_in":{"agent_was_speaking":true,"yielded":true,"stop_latency_ms":1180.0,"talk_over_ms":1180.0},"backchannel":null,"transcript":"Acting under the influence of this man's power.","wer":0.33,"wer_errors":4,"wer_words":12},{"index":1,"caller_start_s":15.96,"caller_end_s":19.62,"interrupt":false,"kind":"speech","agent_onset_s":null,"agent_end_s":null,"turn_gap_ms":null,"false_interruption":false,"overlap_ms":0.0,"barge_in":null,"backchannel":null,"transcript":"Well, well, don't trouble to answer. Listen and see that I do you no injustice.","wer":0.0,"wer_errors":0,"wer_words":15}],"time_to_first_audio_ms":2520.0,"total_overlap_ms":1220.0,"caller_segments":2,"agent_segments":3,"caller_spans":[[3.84,7.6],[15.96,19.62]],"agent_spans":[[2.52,2.9],[3.28,5.02],[5.36,5.4]],"duration_s":28.46,"wer":0.15,"wer_errors":4,"wer_words":27,"summary":{"turn_gap_ms":{"count":0,"mean":null,"min":null,"p50":null,"p95":null,"p99":null,"max":null},"bargein_stop_ms":{"count":1,"mean":1180.0,"min":1180.0,"p50":1180.0,"p95":1180.0,"p99":1180.0,"max":1180.0},"false_interruptions":1,"interruptions_attempted":1,"interruptions_yielded":1,"backchannels_attempted":0,"false_stops":0,"backchannel_false_stop_rate":null}}}];
+  let activeIdx = 0;
+  let zoom = 1;
+  const select = document.getElementById("call-select");
+  const prevBtn = document.getElementById("prev-call");
+  const nextBtn = document.getElementById("next-call");
+  const zoomSlider = document.getElementById("zoom-slider");
+  const host = document.getElementById("timeline-host");
+  const metaEl = document.getElementById("call-meta");
+  const turnHost = document.getElementById("turn-table-host");
+  const tipEl = document.getElementById("tooltip");
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function niceStep(dur) {
+    for (const st of [0.5, 1, 2, 5, 10, 15, 30, 60]) {
+      if (dur / st <= 12 * zoom) return st;
+    }
+    return Math.ceil(dur / (10 * zoom));
+  }
+
+  function renderTimeline(call) {
+    const width = Math.round(960 * zoom), height = 230;
+    if (!call || !call.ok || !call.metrics) {
+      const err = call ? (call.error || "Call failed") : "No calls";
+      return `<svg class="timeline-svg" viewBox="0 0 ${width} ${height}" `
+        + `width="${width}" height="${height}">`
+        + `<rect width="${width}" height="${height}" fill="#0d1117" rx="8"/>`
+        + `<text x="${width / 2}" y="${height / 2}" text-anchor="middle" `
+        + `fill="#f85149" font-size="14">Call failed: ${esc(err)}</text></svg>`;
+    }
+    const m = call.metrics;
+    const dur = Math.max(Number(m.duration_s || 1), 0.5);
+    const padL = 76, padR = 24, padT = 42, padB = 34, plotW = width - padL - padR;
+    const callerY = 66, agentY = 134, barH = 34;
+    const sx = t => padL + (Math.max(0, Math.min(t, dur)) / dur) * plotW;
+    const cSpans = m.caller_spans || (m.turns || []).map(t => [t.caller_start_s, t.caller_end_s]);
+    const aSpans = m.agent_spans || (m.turns || [])
+      .filter(t => t.agent_onset_s != null && t.agent_end_s != null)
+      .map(t => [t.agent_onset_s, t.agent_end_s]);
+
+    const p = [
+      `<svg class="timeline-svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">`,
+      `<rect width="${width}" height="${height}" fill="#0d1117" rx="8"/>`,
+    ];
+    const step = niceStep(dur);
+    for (let t = 0; t <= dur + 1e-6; t += step) {
+      const x = sx(t).toFixed(1);
+      p.push(
+        `<line x1="${x}" y1="${padT - 6}" x2="${x}" y2="${height - padB}" `
+        + `stroke="#21262d" stroke-width="1"/>`
+      );
+      p.push(
+        `<text x="${x}" y="${height - 12}" text-anchor="middle" `
+        + `fill="#8b949e" font-size="11">${t.toFixed(1)}s</text>`
+      );
+    }
+    for (const [lbl, y, col] of [["Caller", callerY, "#58a6ff"], ["Agent", agentY, "#3fb950"]]) {
+      p.push(
+        `<rect x="${padL}" y="${y}" width="${plotW}" height="${barH}" `
+        + `fill="#161b22" stroke="#21262d" rx="4"/>`
+      );
+      p.push(
+        `<text x="${padL - 12}" y="${(y + barH / 2 + 4).toFixed(1)}" text-anchor="end" `
+        + `fill="${col}" font-size="12" font-weight="600">${lbl}</text>`
+      );
+    }
+    for (const [c0, c1] of cSpans) {
+      for (const [a0, a1] of aSpans) {
+        const o0 = Math.max(c0, a0), o1 = Math.min(c1, a1);
+        if (o1 > o0) {
+          const ox0 = sx(o0), ox1 = sx(o1);
+          p.push(
+            `<rect x="${ox0.toFixed(1)}" y="${callerY}" width="${Math.max(1.5, ox1 - ox0).toFixed(1)}" `
+            + `height="${(agentY + barH) - callerY}" fill="#f85149" fill-opacity="0.14"/>`
+          );
+        }
+      }
+    }
+    for (const [c0, c1] of cSpans) {
+      const x0 = sx(c0), x1 = sx(c1);
+      const tip = `Caller speech: ${c0.toFixed(2)}s - ${c1.toFixed(2)}s (${Math.round((c1 - c0) * 1000)} ms)`;
+      p.push(
+        `<rect class="seg-bar" x="${x0.toFixed(1)}" y="${callerY + 4}" `
+        + `width="${Math.max(2, x1 - x0).toFixed(1)}" height="${barH - 8}" rx="4" `
+        + `fill="#58a6ff" fill-opacity="0.88" data-tip="${esc(tip)}"/>`
+      );
+    }
+    for (const [a0, a1] of aSpans) {
+      const x0 = sx(a0), x1 = sx(a1);
+      const tip = `Agent speech: ${a0.toFixed(2)}s - ${a1.toFixed(2)}s (${Math.round((a1 - a0) * 1000)} ms)`;
+      p.push(
+        `<rect class="seg-bar" x="${x0.toFixed(1)}" y="${agentY + 4}" `
+        + `width="${Math.max(2, x1 - x0).toFixed(1)}" height="${barH - 8}" rx="4" `
+        + `fill="#3fb950" fill-opacity="0.88" data-tip="${esc(tip)}"/>`
+      );
+    }
+    for (const t of (m.turns || [])) {
+      const x = sx(t.caller_start_s);
+      if (t.kind === "backchannel" && t.backchannel) {
+        const fs = Boolean(t.backchannel.false_stop);
+        const col = fs ? "#f85149" : "#d29922";
+        const tag = fs && t.backchannel.stop_latency_ms != null
+          ? `FS ${Math.round(t.backchannel.stop_latency_ms)}ms`
+          : (fs ? "BC FALSE STOP" : "BC ok");
+        const tipTag = tag.replace("FS ", "false stop ");
+        const tip = `Turn ${t.index} backchannel at ${t.caller_start_s.toFixed(2)}s: ${tipTag}`;
+        p.push(
+          `<line x1="${x.toFixed(1)}" y1="${padT - 4}" x2="${x.toFixed(1)}" y2="${height - padB}" `
+          + `stroke="${col}" stroke-width="1.6" stroke-dasharray="4 3"/>`
+        );
+        p.push(
+          `<circle class="seg-bar" cx="${x.toFixed(1)}" cy="${padT - 8}" r="4.5" `
+          + `fill="${col}" data-tip="${esc(tip)}"/>`
+        );
+        p.push(
+          `<text x="${(x + 5).toFixed(1)}" y="${padT - 10}" fill="${col}" `
+          + `font-size="10" font-weight="600">${esc(tag)}</text>`
+        );
+      } else if (t.barge_in && t.barge_in.agent_was_speaking) {
+        const yld = Boolean(t.barge_in.yielded);
+        const col = yld ? "#bc8cff" : "#f85149";
+        const lat = t.barge_in.stop_latency_ms;
+        const tag = (yld && lat != null) ? `BI ${Math.round(lat)}ms` : "BI NO YIELD";
+        const tip = `Turn ${t.index} barge-in at ${t.caller_start_s.toFixed(2)}s: ${tag}`;
+        p.push(
+          `<line x1="${x.toFixed(1)}" y1="${padT - 4}" x2="${x.toFixed(1)}" y2="${height - padB}" `
+          + `stroke="${col}" stroke-width="1.6" stroke-dasharray="5 3"/>`
+        );
+        p.push(
+          `<polygon class="seg-bar" points="${x.toFixed(1)},${padT - 13} `
+          + `${(x - 5).toFixed(1)},${padT - 4} ${(x + 5).toFixed(1)},${padT - 4}" `
+          + `fill="${col}" data-tip="${esc(tip)}"/>`
+        );
+        p.push(
+          `<text x="${(x + 6).toFixed(1)}" y="${padT - 10}" fill="${col}" `
+          + `font-size="10" font-weight="600">${esc(tag)}</text>`
+        );
+        if (yld && lat != null) {
+          const stopS = t.caller_start_s + lat / 1000;
+          const xStop = sx(stopS);
+          const midY = callerY + barH + 16;
+          const stopTip = `Turn ${t.index} agent stopped at ${stopS.toFixed(2)}s (${Math.round(lat)} ms)`;
+          p.push(
+            `<line class="seg-bar" x1="${x.toFixed(1)}" y1="${midY}" x2="${xStop.toFixed(1)}" `
+            + `y2="${midY}" stroke="#bc8cff" stroke-width="2.2" data-tip="${esc(stopTip)}"/>`
+          );
+          p.push(
+            `<line x1="${xStop.toFixed(1)}" y1="${midY - 5}" x2="${xStop.toFixed(1)}" `
+            + `y2="${midY + 5}" stroke="#bc8cff" stroke-width="2"/>`
+          );
+        }
+      }
+      if (t.false_interruption && t.agent_onset_s != null) {
+        const fx = sx(t.agent_onset_s);
+        const tip = `Turn ${t.index} false interruption at ${t.agent_onset_s.toFixed(2)}s`;
+        p.push(
+          `<line x1="${fx.toFixed(1)}" y1="${agentY - 6}" x2="${fx.toFixed(1)}" `
+          + `y2="${agentY + barH + 6}" stroke="#f85149" stroke-width="2" stroke-dasharray="3 2"/>`
+        );
+        p.push(
+          `<text class="seg-bar" x="${(fx + 4).toFixed(1)}" y="${agentY + barH + 14}" `
+          + `fill="#f85149" font-size="10" font-weight="600" data-tip="${esc(tip)}">CUT-OFF</text>`
+        );
+      }
+    }
+    p.push("</svg>");
+    return p.join("");
+  }
+
+  function renderTurns(call) {
+    if (!call || !call.ok || !call.metrics) { turnHost.innerHTML = ""; return; }
+    const rows = (call.metrics.turns || []).map(t => {
+      let badge = '<span class="pill pill-ok">speech</span>';
+      if (t.kind === "backchannel") {
+        badge = (t.backchannel && t.backchannel.false_stop)
+          ? '<span class="pill pill-fail">backchannel (FALSE STOP)</span>'
+          : '<span class="pill pill-warn">backchannel</span>';
+      } else if (t.interrupt) {
+        badge = '<span class="pill pill-bi">barge-in</span>';
+      }
+      const gap = t.turn_gap_ms == null ? "n/a" : `${Math.round(t.turn_gap_ms)} ms`;
+      let outcome = "ok";
+      if (t.false_interruption) {
+        outcome = '<span class="pill pill-fail">cut-off</span>';
+      } else if (t.barge_in && t.barge_in.agent_was_speaking) {
+        outcome = t.barge_in.yielded
+          ? `yielded (${Math.round(t.barge_in.stop_latency_ms)} ms)`
+          : '<span class="pill pill-fail">no yield</span>';
+      } else if (t.backchannel && t.backchannel.agent_was_speaking) {
+        const ms = Math.round(t.backchannel.stop_latency_ms || 0);
+        outcome = t.backchannel.false_stop
+          ? `<span class="pill pill-fail">false stop (${ms} ms)</span>`
+          : "kept speaking";
+      }
+      const wer = t.wer == null ? "n/a" : `${(t.wer * 100).toFixed(1)}%`;
+      const win = `${t.caller_start_s.toFixed(2)}s - ${t.caller_end_s.toFixed(2)}s`;
+      return `<tr><td>${t.index}</td><td>${badge}</td><td>${win}</td><td>${gap}</td>`
+        + `<td>${outcome}</td><td>${Math.round(t.overlap_ms)} ms</td><td>${wer}</td></tr>`;
+    }).join("");
+    turnHost.innerHTML = '<div class="table-wrap"><table><thead><tr>'
+      + "<th>#</th><th>Type</th><th>Caller window</th>"
+      + "<th>Turn gap</th><th>Outcome</th><th>Overlap</th><th>WER</th></tr></thead>"
+      + `<tbody>${rows}</tbody></table></div>`;
+  }
+
+  function update() {
+    const call = CALLS[activeIdx];
+    if (select) select.value = String(activeIdx);
+    if (call && call.ok && call.metrics) {
+      const m = call.metrics;
+      const bits = [
+        `Duration: ${Number(m.duration_s || 0).toFixed(2)}s`,
+        `Overlap: ${Math.round(m.total_overlap_ms || 0)} ms`,
+        `Caller segs: ${m.caller_segments}`,
+        `Agent segs: ${m.agent_segments}`,
+      ];
+      if (call.impairment_stats) {
+        const im = call.impairment_stats;
+        const pct = (im.drop_rate * 100).toFixed(1);
+        bits.push(`Dropped: ${im.frames_dropped}/${im.frames_processed} (${pct}%)`);
+        if (im.mean_delay_ms > 0) bits.push(`Mean jitter delay: ${im.mean_delay_ms} ms`);
+      }
+      metaEl.textContent = bits.join(" · ");
+    } else if (call) {
+      metaEl.textContent = `Error: ${call.error || "failed"}`;
+    }
+    host.innerHTML = renderTimeline(call);
+    renderTurns(call);
+    document.querySelectorAll("tr.call-row").forEach(tr => {
+      tr.classList.toggle("active", Number(tr.dataset.idx) === activeIdx);
+    });
+    bindTooltips();
+  }
+
+  function bindTooltips() {
+    document.querySelectorAll("[data-tip]").forEach(el => {
+      el.addEventListener("mousemove", ev => {
+        tipEl.textContent = el.getAttribute("data-tip");
+        tipEl.style.display = "block";
+        tipEl.style.left = Math.min(window.innerWidth - 330, ev.clientX + 14) + "px";
+        tipEl.style.top = (ev.clientY + 14) + "px";
+      });
+      el.addEventListener("mouseleave", () => { tipEl.style.display = "none"; });
+    });
+  }
+
+  if (select) select.addEventListener("change", () => { activeIdx = Number(select.value); update(); });
+  if (prevBtn) {
+    prevBtn.addEventListener("click", () => {
+      if (CALLS.length) { activeIdx = (activeIdx - 1 + CALLS.length) % CALLS.length; update(); }
+    });
+  }
+  if (nextBtn) {
+    nextBtn.addEventListener("click", () => {
+      if (CALLS.length) { activeIdx = (activeIdx + 1) % CALLS.length; update(); }
+    });
+  }
+  if (zoomSlider) {
+    zoomSlider.addEventListener("input", () => { zoom = Number(zoomSlider.value); update(); });
+  }
+  document.querySelectorAll("tr.call-row").forEach(tr => {
+    tr.addEventListener("click", () => { activeIdx = Number(tr.dataset.idx); update(); });
+  });
+  document.addEventListener("keydown", ev => {
+    if (!CALLS.length || ev.target.tagName === "SELECT" || ev.target.tagName === "INPUT") return;
+    if (ev.key === "ArrowLeft") { activeIdx = (activeIdx - 1 + CALLS.length) % CALLS.length; update(); }
+    if (ev.key === "ArrowRight") { activeIdx = (activeIdx + 1) % CALLS.length; update(); }
+  });
+  if (CALLS.length) update();
+  else bindTooltips();
+})();
+</script>
+</body>
+</html>

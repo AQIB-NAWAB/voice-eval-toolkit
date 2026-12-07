@@ -20,11 +20,13 @@ def ctx():
     return CallContext(call_id="c1", scenario_name="s", sample_rate=8000, frame_ms=20)
 
 
-def test_sip_stub_raises_with_guidance():
+def test_sip_requires_credentials_and_close_is_safe(monkeypatch):
+    for var in ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "LIVEKIT_SIP_TRUNK_ID"):
+        monkeypatch.delenv(var, raising=False)
     t = SipTransport(SipConfig(uri="sip:agent@example.com"))
-    with pytest.raises(NotImplementedError, match="LiveKit"):
+    with pytest.raises(ValueError, match="LIVEKIT_SIP_TRUNK_ID"):
         run(t.connect(ctx()))
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(RuntimeError, match="not connected"):
         run(t.send_frame(np.zeros(160, np.float32)))
     run(t.close())  # safe
 
